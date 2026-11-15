@@ -855,7 +855,7 @@ they do not sit on the serving latency path.
 ## 12. Reproducibility and semantic-drift safeguards
 
 - One registry owns method IDs, labels, roles, order, colors, and serving modes.
-- `scripts/run_paper.sh` owns the complete four-dataset campaign.
+- `pipeline/plan.py` owns the cell matrix, and `make` runs it (see `docs/RUNBOOK.md`).
 - Cell identity hashes dataset fingerprint, resolved config, seed, Git state,
   study, and operating point.
 - Resume requires matching hashes, required artifacts, and `RUN_DONE.json`.

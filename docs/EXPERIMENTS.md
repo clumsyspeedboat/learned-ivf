@@ -1,0 +1,181 @@
+# Experiments: what is run, why, and how each hypothesis is decided
+
+This file is copied verbatim into the repository as `docs/EXPERIMENTS.md`.
+
+## 1. The question
+
+An IVF index makes three decisions: which list each vector goes to (assignment), which vectors
+are also copied into other lists (replication), and how many lists each query searches
+(probing). LR-IVF makes all three with one learned router (an MLP), and scores candidates with a
+compressed-code cascade. The experiments separate the components with **matched-budget
+controls**: one decision is swapped from learned to geometric while the lists, the number of
+copies and the probe budget are held fixed.
+
+## 2. Datasets
+
+| Key (code) | Paper label | Source file | Metric | Vectors | Queries evaluated | Lists |
+|---|---|---|---|---|---|---|
+| glove | GloVe-1.2M | glove-100-angular.hdf5 | cosine | 1,183,514 | 1,000 | 1,024 |
+| sift | SIFT-1M | sift-128-euclidean.hdf5 | L2 | 1,000,000 | 10,000 | 1,024 |
+| gist | GIST-1M | gist-960-euclidean.hdf5 | L2 | 1,000,000 | 1,000 | 1,024 |
+| deep1m | Deep-10M | deep-image-96-angular.hdf5 | cosine | 9,990,000 | 10,000 | 4,096 |
+| glove10k | GloVe-10K (smoke only) | derived from glove | cosine | 10,000 | 500 | 64 |
+
+The key `deep1m` is historical: the index holds 9.99M vectors and the router trains on a 1M
+sample. Always label it "Deep-10M" in the paper.
+
+## 3. Method ids and paper labels
+
+Method ids are the strings in `src/method_registry.py`. The paper only ever shows the
+`display_name`.
+
+| Method id | display_name | Group |
+|---|---|---|
+| HNSW | HNSW | main |
+| IVF | IVF-Flat | main |
+| IVFPQ | IVF-PQ | main |
+| IVFPQ+R | IVF-PQ+R | main |
+| MRPT | MRPT | main |
+| BLISS | BLISS | main |
+| NeuralLSH | Neural LSH† | main |
+| LIRA | LIRA | main |
+| LRIVF | LR-IVF (exact) | main |
+| LRIVF+PQ | LR-IVF | main |
+| LRIVF+PQ-NoMultiAssign | LR-IVF w/o copies | decomposition |
+| LRIVF+PQ-NoCascade | LR-IVF w/o cascade | decomposition |
+| LRIVF+PQ-FixedProbe | LR-IVF w/o adaptive probes | decomposition |
+| LRIVF+PQ-StandardCodes | LR-IVF w/o planned codes | decomposition |
+| LRIVF+PQ-RandomReplicate | copies: random | decomposition |
+| LRIVF+PQ-LoadAwareReplicate | copies: load-aware | decomposition |
+| LRIVF+PQ-GeoSpillReplicate | copies: geometric (LR-IVF + geo. spill) | decomposition |
+| LRIVF+PQ-GeoEntropyProbe | probe signal: geometric | decomposition |
+| LRIVF+PQ-SoftmaxCE | loss: softmax CE | variants |
+| LRIVF+PQ-Epochs60 | LR-IVF, 60 epochs | variants |
+| LRIVF+PQ-Hidden1024 | LR-IVF, 1024 hidden units | variants |
+
+† our port: one flat 1,024-way partition, one hidden layer, stock KaHIP (no 2,000-iteration cap).
+
+## 4. The cell matrix (campaign `paper`)
+
+A *cell* is one (study, dataset, method, seed). Every cell serves a sweep of operating points
+on one built index.
+
+| Study | Methods | Datasets | Seeds | Cells |
+|---|---|---|---|---|
+| main | HNSW, IVF, IVFPQ, IVFPQ+R, MRPT | glove, sift, gist, deep1m | 0 | 20 |
+| main | NeuralLSH, LIRA | glove, sift, gist, deep1m | 0 | 8 |
+| main | BLISS | glove, sift, gist, deep1m | 0, 1, 2 | 12 |
+| main | LRIVF, LRIVF+PQ | glove, sift, gist, deep1m | 0, 1, 2 | 24 |
+| decomposition | the 8 decomposition ids | glove, sift, gist, deep1m | 0, 1, 2 | 96 |
+| variants | LRIVF+PQ-SoftmaxCE | glove, sift, gist, deep1m | 0, 1, 2 | 12 |
+| variants | LRIVF+PQ-Epochs60, LRIVF+PQ-Hidden1024 | glove, sift | 0 | 4 |
+| **total** | | | | **176** |
+
+Decomposition cells reuse the trained router of the `main` LRIVF+PQ cell with the same dataset
+and seed (the "checkpoint"). Variants train their own router.
+
+The `smoke` campaign is the same method list on glove10k, seed 0 only (the variants run on
+glove10k too).
+
+### Operating points
+
+| Methods | Sweep |
+|---|---|
+| LRIVF, LRIVF+PQ, all decomposition ids except FixedProbe, all variants | 5 query schedules: economy (m_base 3, entropy_scale 5.0, m_max 11), economy-balanced (4, 7.5, 15), balanced (5, 10.0, 20), balanced-recall (6, 12.5, 25), recall-oriented (8, 15.0, 30) |
+| LRIVF+PQ-FixedProbe | fixed probe counts 3, 5, 7, 10, 14, 20 (`probe-<n>`) |
+| BLISS, NeuralLSH | probes 5, 10, 20, 40 |
+| LIRA | threshold-economy, threshold-selected, threshold-recall |
+| HNSW | efSearch 32, 64, 128, 256 |
+| IVF, IVFPQ, IVFPQ+R | nprobe 10, 20, 50, 100 |
+| MRPT | target recall@10 of 50, 70, 80, 90, 95, 99% |
+
+### Optional campaign `qps` (clean timing)
+
+HNSW, IVF, IVFPQ, IVFPQ+R, MRPT, BLISS, LRIVF, LRIVF+PQ and LRIVF+PQ-GeoSpillReplicate, seed 0,
+4 datasets, one cell at a time with 32 threads. It is used only for the QPS figures. All
+hypothesis tests use the `paper` campaign and rely on recall and vectors scanned, which do not
+depend on timing.
+
+## 5. Curve arithmetic (used by every hypothesis)
+
+For one cell, the curve is its operating points `(w_i, r_i)`, where `w` = `avg_computations`
+(vectors whose distance was computed, per query) and `r` = `recall_at_10`, sorted by `w`.
+Recall is made monotone by a running maximum over increasing `w`.
+
+* `r_A(w)`: linear interpolation of `r` against `log(w)`, defined only for `w` within the
+  cell's own range.
+* **Matched-work recall difference** `dR(A, B)`: let the overlap be
+  `[max(minA, minB), min(maxA, maxB)]`. If the overlap's upper end is less than 1.10 × its
+  lower end, the result is `NO_OVERLAP`. Otherwise take 7 log-spaced work values `g` spanning
+  the overlap and return the mean of `r_A(g) - r_B(g)`.
+* **Matched-recall work ratio** `WR(A, B, R)`: the work at which each curve first reaches recall
+  `R`, by inverse interpolation; return `w_A(R) / w_B(R)`, or `UNREACHED` if either curve never
+  reaches `R`. `R` is 0.90 and 0.95.
+
+Seeds are paired: A and B use the same seed. A seed-0-only method (for example IVF) is paired
+with every seed of the other method.
+
+**Per-dataset verdict** for a hypothesis "A beats B":
+* `SUPPORTED` if `dR` > +0.005 for every seed;
+* `CONTRADICTED` if `dR` < -0.005 for every seed;
+* `TIE` if |mean `dR`| ≤ 0.005 and every seed's |`dR`| ≤ 0.01;
+* otherwise `INCONCLUSIVE`.
+
+The report prints the mean, minimum and maximum of `dR` over seeds, and of `WR` at 0.90 and
+0.95, next to every verdict.
+
+## 6. Hypotheses
+
+| Id | Claim tested (A vs B) | A | B | Expected from the seed-0 pilot |
+|---|---|---|---|---|
+| H1 | Learned routing does not reduce work over k-means routing | LRIVF | IVF | B beats A on 3 of 4 datasets |
+| H2 | The router's lists are larger per probe than k-means lists | list-size statistic (below) | | ratio > 1 everywhere |
+| H3 | The cascade cuts work at equal recall | LRIVF+PQ | LRIVF+PQ-NoCascade | A beats B |
+| H4 | Copies raise recall at equal work | LRIVF+PQ | LRIVF+PQ-NoMultiAssign | A beats B |
+| H5a | Router confidence picks better points than chance | LRIVF+PQ | LRIVF+PQ-RandomReplicate | A beats B (small on GloVe) |
+| H5b | Geometric spilling beats router-confidence copying | LRIVF+PQ-GeoSpillReplicate | LRIVF+PQ | A beats B |
+| H5c | Balance alone (load-aware) competes with router confidence | LRIVF+PQ-LoadAwareReplicate | LRIVF+PQ | reported, no direction |
+| H6 | The router's entropy is a better probe signal than geometric entropy | LRIVF+PQ | LRIVF+PQ-GeoEntropyProbe | TIE on GloVe, A beats B on SIFT |
+| H7 | Entropy-adaptive probing beats fixed probing | LRIVF+PQ | LRIVF+PQ-FixedProbe | unknown |
+| H8 | BCE training beats softmax cross-entropy | LRIVF+PQ | LRIVF+PQ-SoftmaxCE | A beats B |
+| H9 | The router is not under-trained or under-sized | LRIVF+PQ-Epochs60 and LRIVF+PQ-Hidden1024 | LRIVF+PQ | TIE (|dR| < 0.01); flag if A beats B by ≥ 0.01 |
+| H10 | Hybrid vs strongest baselines (descriptive) | LRIVF+PQ-GeoSpillReplicate | IVFPQ+R, HNSW, IVF | WR at 0.90 and 0.95 reported |
+
+**H2 list-size statistic.** For every main LRIVF+PQ cell:
+* `primary` = sizes of lists from `staging/point_to_buckets.npy` (column 0);
+* `served` = sizes from `staging/lookups/rep0_offsets.npy` (copies included);
+* `kmeans` = sizes from `staging/ivf_list_ids_index.npy`.
+
+For each, report `E = sum(n^2) / sum(n)`, the largest list, and the number of empty lists.
+H2 is SUPPORTED on a dataset if `E_primary / E_kmeans` > 1 for every seed.
+
+## 7. Sanity checks (failing any one marks the report FAILED)
+
+1. Every planned cell has a `.done` stamp, unless it is listed under "allowed failures"
+   (only NeuralLSH timeouts are allowed).
+2. **Copy budget matched:** for each dataset and seed, the `extra_copies` of RandomReplicate,
+   LoadAwareReplicate and GeoSpillReplicate equal those of LRIVF+PQ. They are read from each
+   cell's `staging/replication_stats.json`; the sum over repetitions is compared.
+3. **Probe budget matched:** for each dataset, seed and query schedule, GeoEntropyProbe's
+   `avg_probe_count` is within 10% of LRIVF+PQ's.
+4. No NaN or negative values in recall, `avg_computations` or QPS columns.
+5. Every decomposition cell's `router_checkpoint_lineage.json` names the main LRIVF+PQ cell of
+   the same dataset and seed.
+
+## 8. Reference comparison (validation against the earlier campaign)
+
+`make compare REF=<reference.json>` compares rows present in both runs, matched on dataset,
+method id, seed and operating point. The reference file lives outside the repository. It gives
+the earlier exports' paths and the old method-id token to translate. Tolerances:
+
+| Methods | |recall@10 difference| | Work ratio |
+|---|---|---|
+| IVF, IVFPQ, IVFPQ+R | ≤ 0.002 | within 1% |
+| HNSW | ≤ 0.01 | within 5% |
+| MRPT | ≤ 0.02 | within 15% |
+| BLISS, NeuralLSH, LIRA, all LRIVF ids | ≤ 0.01 | within 10% |
+
+QPS is reported as a ratio only, never checked: the runs used different thread counts and
+concurrency. Exact equality is not expected anywhere. Router training (multi-threaded
+TensorFlow) and HNSW construction are not bit-reproducible, so the tolerances are the
+acceptance test.
