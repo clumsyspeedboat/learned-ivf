@@ -1,0 +1,453 @@
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict, dataclass
+import json
+
+
+@dataclass(frozen=True)
+class MethodSpec:
+    """Canonical experiment identity and paper-facing metadata for one method.
+
+    ``method_id`` is the stable final-campaign identity. Obsolete identities
+    are rejected rather than translated into a different method.
+    ``display_name`` is the only name figures and tables should render.
+    """
+
+    method_id: str
+    display_name: str
+    family: str
+    serving_mode: str
+    order: int
+    color: str
+    marker: str
+    roles: tuple[str, ...]
+    learned: bool = False
+    compressed: bool = False
+    exact_rerank: bool = False
+    default_seed_count: int = 1
+    requires_full_vectors: bool = True
+
+    def to_dict(self) -> dict[str, object]:
+        return asdict(self)
+
+
+_SPECS = (
+    MethodSpec("HNSW", "HNSW", "graph", "exact-graph", 0, "#1b9e77", "o", ("competitiveness", "main")),
+    MethodSpec("IVF", "IVF", "classical-ivf", "exact-scan", 1, "#d95f02", "s", ("competitiveness", "main")),
+    MethodSpec(
+        "IVFPQ", "IVFPQ", "classical-ivf", "codes-only", 2, "#a6761d", "o",
+        ("competitiveness", "main"), compressed=True, requires_full_vectors=False,
+    ),
+    MethodSpec(
+        "IVFPQ+R",
+        "IVFPQ+R",
+        "classical-ivf",
+        "pq-rerank",
+        3,
+        "#e6ab02",
+        "X",
+        ("competitiveness", "main"),
+        compressed=True,
+        exact_rerank=True,
+    ),
+    MethodSpec(
+        "BLISS",
+        "BLISS",
+        "learned-partition",
+        "exact-scan",
+        4,
+        "#e7298a",
+        "D",
+        ("initialization", "competitiveness", "main"),
+        learned=True,
+    ),
+    MethodSpec(
+        "BLISS-KMeans",
+        "BLISS-KMeans",
+        "learned-partition",
+        "exact-scan",
+        5,
+        "#c51b7d",
+        "d",
+        (),  # DASFAA rerun: initialization control dropped
+        learned=True,
+    ),
+    MethodSpec(
+        "NeuralLSH",
+        "Neural LSH",
+        "learned-partition",
+        "exact-scan",
+        6,
+        "#7570b3",
+        "v",
+        ("competitiveness", "main"),
+        learned=True,
+    ),
+    MethodSpec(
+        "LIRA",
+        "LIRA",
+        "learned-local-index",
+        "local-index",
+        7,
+        "#66a61e",
+        "P",
+        ("competitiveness", "main"),
+        learned=True,
+    ),
+    MethodSpec(
+        "LRIVF",
+        "LRIVF",
+        "lrivf",
+        "exact-scan",
+        8,
+        "#1f78b4",
+        "*",
+        ("competitiveness", "main", "proposed", "lrivfpq-ablation"),
+        learned=True,
+        exact_rerank=True,
+        default_seed_count=3,
+    ),
+    MethodSpec(
+        "LRIVF+PQ",
+        "LRIVF+PQ",
+        "lrivfpq",
+        "pq-cascade",
+        9,
+        "#e6550d",
+        "P",
+        ("competitiveness", "main", "proposed", "lrivfpq-ablation"),
+        learned=True,
+        compressed=True,
+        exact_rerank=True,
+        default_seed_count=3,
+    ),
+    MethodSpec(
+        "LRIVF+PQ-CodesOnly",
+        "LRIVF+PQ-CodesOnly",
+        "lrivfpq",
+        "pq-cascade-codes-only",
+        10,
+        "#f28e2b",
+        "v",
+        ("competitiveness", "main", "proposed"),
+        learned=True,
+        compressed=True,
+        exact_rerank=False,
+        default_seed_count=3,
+        requires_full_vectors=False,
+    ),
+    MethodSpec(
+        "LRIVF+PQ-NoMultiAssign",
+        "LRIVF+PQ (no multi-assignment)",
+        "lrivfpq",
+        "pq-cascade-single-assignment",
+        20,
+        "#9ecae1",
+        "s",
+        ("lrivfpq-ablation",),
+        learned=True,
+        compressed=True,
+        exact_rerank=True,
+        default_seed_count=3,
+    ),
+    MethodSpec(
+        "LRIVF+PQ-FixedProbe",
+        "LRIVF+PQ (fixed probing)",
+        "lrivfpq",
+        "pq-cascade-fixed-probe",
+        21,
+        "#6baed6",
+        "D",
+        ("lrivfpq-ablation",),
+        learned=True,
+        compressed=True,
+        exact_rerank=True,
+        default_seed_count=3,
+    ),
+    MethodSpec(
+        "LRIVF+PQ-NoCascade",
+        "LRIVF+PQ (no cascade)",
+        "lrivfpq",
+        "pq-full-adc",
+        22,
+        "#fdae6b",
+        "^",
+        ("lrivfpq-ablation",),
+        learned=True,
+        compressed=True,
+        exact_rerank=True,
+        default_seed_count=3,
+    ),
+    MethodSpec(
+        "LRIVF+PQ-StandardCodes",
+        "LRIVF+PQ (standard codes)",
+        "lrivfpq",
+        "pq-cascade-standard-codes",
+        23,
+        "#fd8d3c",
+        "h",
+        ("lrivfpq-ablation",),
+        learned=True,
+        compressed=True,
+        exact_rerank=True,
+        default_seed_count=3,
+    ),
+    # Reviewer add-on (run after the main campaign, own experiments root). Their roles keep them
+    # out of the frozen main matrix: run_plan.json and its validator are unchanged.
+    MethodSpec(
+        "LRIVF+PQ-RandomReplicate",
+        "LRIVF+PQ (random replication)",
+        "lrivfpq",
+        "pq-cascade-random-replication",
+        24,
+        "#bcbddc",
+        "p",
+        ("addon-replication",),
+        learned=True,
+        compressed=True,
+        exact_rerank=True,
+        default_seed_count=3,
+    ),
+    MethodSpec(
+        "LRIVF+PQ-LoadAwareReplicate",
+        "LRIVF+PQ (load-aware replication)",
+        "lrivfpq",
+        "pq-cascade-load-aware-replication",
+        25,
+        "#807dba",
+        "H",
+        ("addon-replication",),
+        learned=True,
+        compressed=True,
+        exact_rerank=True,
+        default_seed_count=3,
+    ),
+    MethodSpec(
+        "LRIVF+PQ-GeoSpillReplicate",
+        "LRIVF+PQ (geometric spilling)",
+        "lrivfpq",
+        "pq-cascade-geometric-spill",
+        26,
+        "#54278f",
+        "d",
+        ("addon-replication",),
+        learned=True,
+        compressed=True,
+        exact_rerank=True,
+        default_seed_count=3,
+    ),
+    MethodSpec(
+        "LRIVF+PQ-GeoEntropyProbe",
+        "LRIVF+PQ (geometric-entropy probing)",
+        "lrivfpq",
+        "pq-cascade-geometric-entropy-probe",
+        27,
+        "#3f007d",
+        "v",
+        ("addon-signal",),
+        learned=True,
+        compressed=True,
+        exact_rerank=True,
+        default_seed_count=3,
+    ),
+    MethodSpec(
+        "LRIVF+PQ-SoftmaxCE",
+        "LRIVF+PQ (softmax cross-entropy router)",
+        "lrivfpq",
+        "pq-cascade-softmax-ce-router",
+        28,
+        "#9e9ac8",
+        "P",
+        ("addon-loss",),
+        learned=True,
+        compressed=True,
+        exact_rerank=True,
+        default_seed_count=3,
+    ),
+    MethodSpec(
+        "MRPT",
+        "MRPT",
+        "tree",
+        "tree-vote-exact",
+        30,
+        "#666666",
+        "<",
+        ("addon-baseline",),
+    ),
+)
+
+
+METHODS: dict[str, MethodSpec] = {spec.method_id: spec for spec in _SPECS}
+
+_ALIASES = {
+    "NEURAL_LSH": "NeuralLSH",
+    "NEURAL-LSH": "NeuralLSH",
+    "BLISS_KMEANS": "BLISS-KMeans",
+    "IVFPQ_R": "IVFPQ+R",
+    "LRIVFPQ_CODESONLY": "LRIVF+PQ-CodesOnly",
+    "LRIVFPQ-CODES-ONLY": "LRIVF+PQ-CodesOnly",
+    "LRIVFPQ": "LRIVF+PQ",
+    "LRIVFPQ_NOMULTIASSIGN": "LRIVF+PQ-NoMultiAssign",
+    "LRIVFPQ-NO-MULTI-ASSIGN": "LRIVF+PQ-NoMultiAssign",
+    "LRIVFPQ_FIXEDPROBE": "LRIVF+PQ-FixedProbe",
+    "LRIVFPQ-FIXED-PROBE": "LRIVF+PQ-FixedProbe",
+    "LRIVFPQ_NOCASCADE": "LRIVF+PQ-NoCascade",
+    "LRIVFPQ-NO-CASCADE": "LRIVF+PQ-NoCascade",
+    "LRIVFPQ_STANDARDCODES": "LRIVF+PQ-StandardCodes",
+    "LRIVFPQ-STANDARD-CODES": "LRIVF+PQ-StandardCodes",
+    "LRIVFPQ_RANDOMREPLICATE": "LRIVF+PQ-RandomReplicate",
+    "LRIVFPQ-RANDOM-REPLICATE": "LRIVF+PQ-RandomReplicate",
+    "LRIVFPQ_LOADAWAREREPLICATE": "LRIVF+PQ-LoadAwareReplicate",
+    "LRIVFPQ-LOAD-AWARE-REPLICATE": "LRIVF+PQ-LoadAwareReplicate",
+    "LRIVFPQ_GEOSPILLREPLICATE": "LRIVF+PQ-GeoSpillReplicate",
+    "LRIVFPQ-GEO-SPILL-REPLICATE": "LRIVF+PQ-GeoSpillReplicate",
+    "LRIVFPQ_GEOENTROPYPROBE": "LRIVF+PQ-GeoEntropyProbe",
+    "LRIVFPQ-GEO-ENTROPY-PROBE": "LRIVF+PQ-GeoEntropyProbe",
+    "LRIVFPQ_SOFTMAXCE": "LRIVF+PQ-SoftmaxCE",
+    "LRIVFPQ-SOFTMAX-CE": "LRIVF+PQ-SoftmaxCE",
+}
+
+
+def canonical_method_id(value: str) -> str:
+    token = value.strip()
+    if token in METHODS:
+        return token
+    folded = token.upper()
+    for method_id in METHODS:
+        if method_id.upper() == folded:
+            return method_id
+    if folded in _ALIASES:
+        return _ALIASES[folded]
+    raise ValueError(f"Unknown method: {value}")
+
+
+def method_ids(role: str) -> tuple[str, ...]:
+    return tuple(
+        spec.method_id
+        for spec in sorted(_SPECS, key=lambda item: item.order)
+        if role in spec.roles
+    )
+
+
+def method_sort_key(value: str) -> tuple[int, str]:
+    try:
+        method_id = canonical_method_id(value)
+    except ValueError:
+        return 10_000, value
+    return METHODS[method_id].order, method_id
+
+
+def decorate_method_row(row: dict[str, object], requested_method: str | None = None) -> dict[str, object]:
+    """Attach stable identity fields to an emitted result row."""
+
+    method_id = canonical_method_id(str(row.get("method") or requested_method or ""))
+    spec = METHODS[method_id]
+    out = dict(row)
+    out["method"] = method_id  # backward-compatible canonical column
+    out["method_id"] = method_id
+    out["method_display"] = spec.display_name
+    out["method_family"] = spec.family
+    out["serving_mode"] = spec.serving_mode
+    emitted_requires_vectors = out.get("requires_full_vectors")
+    if emitted_requires_vectors is not None and bool(emitted_requires_vectors) != spec.requires_full_vectors:
+        raise ValueError(
+            f"{method_id} emitted requires_full_vectors={emitted_requires_vectors!r}; "
+            f"registry requires {spec.requires_full_vectors!r}"
+        )
+    out["requires_full_vectors"] = spec.requires_full_vectors
+    if requested_method is not None:
+        out["requested_method"] = requested_method
+    return out
+
+
+INITIALIZATION_METHODS = method_ids("initialization")
+COMPETITIVENESS_METHODS = method_ids("competitiveness")
+MAIN_METHODS = method_ids("main")
+LRIVFPQ_ABLATION_METHODS = method_ids("lrivfpq-ablation")
+LRIVFPQ_ABLATION_VARIANTS = tuple(
+    method_id for method_id in LRIVFPQ_ABLATION_METHODS if method_id not in {"LRIVF", "LRIVF+PQ"}
+)
+CLASSICAL_METHODS = tuple(
+    method_id for method_id in COMPETITIVENESS_METHODS if not METHODS[method_id].learned
+)
+LEARNED_BASELINES = tuple(
+    method_id
+    for method_id in COMPETITIVENESS_METHODS
+    if METHODS[method_id].learned and "proposed" not in METHODS[method_id].roles
+)
+MULTISEED_LEARNED_CONTROLS = tuple(
+    method_id for method_id in LEARNED_BASELINES if method_id == "BLISS"
+)
+EXPENSIVE_LEARNED_CONTROLS = tuple(
+    method_id for method_id in LEARNED_BASELINES if method_id in {"LIRA", "NeuralLSH"}
+)
+PROPOSED_METHODS = method_ids("proposed")
+ADDON_REPLICATION_CONTROLS = method_ids("addon-replication")
+ADDON_BASELINES = method_ids("addon-baseline")
+ADDON_SIGNAL_CONTROLS = method_ids("addon-signal")
+ADDON_LOSS_VARIANTS = method_ids("addon-loss")
+# The add-on's ablation set: the existing replication/probing ablations plus the two
+# budget-matched replication controls, all against the same LRIVF+PQ checkpoint.
+ADDON_ABLATION_METHODS = (
+    "LRIVF+PQ-NoMultiAssign",
+    "LRIVF+PQ-FixedProbe",
+    "LRIVF+PQ-NoCascade",
+    *ADDON_REPLICATION_CONTROLS,
+    *ADDON_SIGNAL_CONTROLS,
+)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Inspect the canonical LRIVF method registry.")
+    parser.add_argument(
+        "--group",
+        choices=(
+            "initialization",
+            "competitiveness",
+            "main",
+            "lrivfpq-ablation",
+            "lrivfpq-ablation-variants",
+            "classical",
+            "learned",
+            "learned-multiseed",
+            "learned-expensive",
+            "proposed",
+            "addon-replication",
+            "addon-baselines",
+            "addon-ablations",
+            "addon-loss",
+        ),
+    )
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    groups = {
+        "initialization": INITIALIZATION_METHODS,
+        "competitiveness": COMPETITIVENESS_METHODS,
+        "main": MAIN_METHODS,
+        "lrivfpq-ablation": LRIVFPQ_ABLATION_METHODS,
+        "lrivfpq-ablation-variants": LRIVFPQ_ABLATION_VARIANTS,
+        "classical": CLASSICAL_METHODS,
+        "learned": LEARNED_BASELINES,
+        "learned-multiseed": MULTISEED_LEARNED_CONTROLS,
+        "learned-expensive": EXPENSIVE_LEARNED_CONTROLS,
+        "proposed": PROPOSED_METHODS,
+        "addon-replication": ADDON_REPLICATION_CONTROLS,
+        "addon-baselines": ADDON_BASELINES,
+        "addon-ablations": ADDON_ABLATION_METHODS,
+        "addon-loss": ADDON_LOSS_VARIANTS,
+    }
+    if args.group:
+        payload: object = list(groups[args.group])
+    else:
+        payload = [spec.to_dict() for spec in sorted(_SPECS, key=lambda item: item.order)]
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    elif isinstance(payload, list) and payload and isinstance(payload[0], str):
+        print(",".join(payload))
+    else:
+        print(json.dumps(payload, indent=2))
+
+
+if __name__ == "__main__":
+    main()
