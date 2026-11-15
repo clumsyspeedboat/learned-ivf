@@ -49,6 +49,8 @@ _RUNTIME_SOURCE_FILES = (
     "src/pq.py",
     "src/presets.py",
     "src/run_contract.py",
+    "src/run_cell.py",
+    "src/prepare.py",
     "src/run_faiss_query_isolated.py",
     "src/run_lira_query_isolated.py",
     "src/run_router_query_isolated.py",
@@ -249,8 +251,9 @@ def dataset_fingerprint(dataset: str, data_root: Path) -> dict[str, object]:
     checkpoints impossible to reuse across a multi-seed campaign.
     """
     base = data_root.expanduser().resolve() / dataset
+    first = base / "train.npy" if dataset == "glove10k" else base / "SOURCE.sha256"
     candidates = (
-        base / "train.npy",
+        first,
         base / "neighbors100.npy",
         base / "queries.npy",
     )

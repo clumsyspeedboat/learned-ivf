@@ -18,7 +18,7 @@ from methods.lrivf import LRIVF, LRIVFPQ, LRIVFPQCodesOnly, make_lrivf_ablation
 from methods.bliss import Bliss
 from methods.faiss_baselines import FaissConfig, Hnsw, Ivf, IvfPQ, make_method as make_faiss_method
 from methods.lira import Lira
-from measurement_contract import PROPOSED_QUERY_SCHEDULES
+from measurement_contract import FIXED_PROBE_SWEEP, PROPOSED_QUERY_SCHEDULES
 from run_contract import (
     build_run_request,
     config_payload,
@@ -65,15 +65,27 @@ _PROPOSED_QUERY_SWEEP = tuple(
     }
     for schedule in PROPOSED_QUERY_SCHEDULES
 )
+_DECOMPOSITION_METHODS = {
+    "LRIVF+PQ-NoMultiAssign", "LRIVF+PQ-NoCascade", "LRIVF+PQ-FixedProbe",
+    "LRIVF+PQ-StandardCodes", "LRIVF+PQ-RandomReplicate", "LRIVF+PQ-LoadAwareReplicate",
+    "LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-GeoEntropyProbe",
+}
+_TRAINED_VARIANTS = {"LRIVF+PQ-SoftmaxCE", "LRIVF+PQ-Epochs60", "LRIVF+PQ-Hidden1024"}
 _QUERY_SWEEP_METHODS = {
-    "BLISS", "NeuralLSH", "LIRA", "LRIVF", "LRIVF+PQ", "LRIVF+PQ-CodesOnly", "LRIVF+PQ-SoftmaxCE",
+    "BLISS", "NeuralLSH", "LIRA", "LRIVF", "LRIVF+PQ", "LRIVF+PQ-CodesOnly",
+    *_DECOMPOSITION_METHODS, *_TRAINED_VARIANTS,
 }
 
 
 def _query_operating_points(method_id: str) -> tuple[dict[str, object], ...]:
     if method_id in {"BLISS", "NeuralLSH"}:
         return _ROUTER_PROBE_SWEEP
-    if method_id in {"LRIVF", "LRIVF+PQ", "LRIVF+PQ-CodesOnly", "LRIVF+PQ-SoftmaxCE"}:
+    if method_id == "LRIVF+PQ-FixedProbe":
+        return tuple(
+            {"operating_point_id": f"probe-{p}", "probe_depth": p, "m_base": p, "m_max": p}
+            for p in FIXED_PROBE_SWEEP
+        )
+    if method_id in {"LRIVF", "LRIVF+PQ", "LRIVF+PQ-CodesOnly"} | _DECOMPOSITION_METHODS | _TRAINED_VARIANTS:
         return _PROPOSED_QUERY_SWEEP
     if method_id == "LIRA":
         return (
@@ -110,7 +122,7 @@ def _make_method(method: str, dataset: str, *, seed: int):
         return LRIVFPQ(dataset, seed=seed)
     if method_id == "LRIVF+PQ-CodesOnly":
         return LRIVFPQCodesOnly(dataset, seed=seed)
-    if method_id in _CHECKPOINT_ABLATIONS or method_id == "LRIVF+PQ-SoftmaxCE":
+    if method_id in _CHECKPOINT_ABLATIONS or method_id in _TRAINED_VARIANTS:
         return make_lrivf_ablation(method_id, dataset, seed=seed)
     raise ValueError(f"Unsupported competitiveness method: {method}")
 
@@ -394,9 +406,7 @@ def main() -> None:
                         kwargs["router_checkpoint_dir"] = checkpoint
                     if method_id == "LIRA":
                         raw_rows = method.run_competitiveness_sweep(**kwargs)  # type: ignore[attr-defined]
-                    elif method_id in {
-                        "BLISS", "NeuralLSH", "LRIVF", "LRIVF+PQ", "LRIVF+PQ-CodesOnly", "LRIVF+PQ-SoftmaxCE",
-                    }:
+                    elif method_id in _QUERY_SWEEP_METHODS:
                         raw_rows = method.run_competitiveness_sweep(  # type: ignore[attr-defined]
                             **kwargs,
                             operating_points=list(_query_operating_points(method_id)),

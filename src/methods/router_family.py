@@ -1417,7 +1417,9 @@ def _kmeans_assignments(train: np.ndarray, cfg: RouterConfig, data_root: Path) -
         )
         labels = kmeans.fit_predict(train).astype(np.int32, copy=False)
         labels_path.parent.mkdir(parents=True, exist_ok=True)
-        np.save(labels_path, labels)
+        labels_tmp = labels_path.with_name(labels_path.stem + f".tmp-{os.getpid()}.npy")
+        np.save(labels_tmp, labels)
+        os.replace(labels_tmp, labels_path)
         write_json(meta_path, expected_meta)
         return labels
 
@@ -3590,6 +3592,8 @@ def _make_lrivfpq_pq_config(
     fixed_probe: int | None = None,
     standard_codes: bool = False,
     exact_rerank: bool = True,
+    epochs: int = 20,
+    hidden: int = 512,
 ) -> RouterConfig:
     """Create the final LRIVF+PQ configuration or one causal ablation.
 
@@ -3630,6 +3634,8 @@ def _make_lrivfpq_pq_config(
     return RouterConfig(
         dataset=dataset,
         method=method,
+        epochs=epochs,
+        hidden=hidden,
         init_mode="ivf",
         repetitions=1,
         min_reps=1,
@@ -3801,6 +3807,26 @@ def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFam
                 seed=seed,
                 prefilter=True,
                 router_loss="softmax_ce",
+            )
+        )
+    if key in {"LRIVF+PQ-EPOCHS60", "LRIVFPQ-EPOCHS60"}:
+        return RouterFamily(
+            _make_lrivfpq_pq_config(
+                dataset=dataset,
+                method="LRIVF+PQ-Epochs60",
+                seed=seed,
+                prefilter=True,
+                epochs=60,
+            )
+        )
+    if key in {"LRIVF+PQ-HIDDEN1024", "LRIVFPQ-HIDDEN1024"}:
+        return RouterFamily(
+            _make_lrivfpq_pq_config(
+                dataset=dataset,
+                method="LRIVF+PQ-Hidden1024",
+                seed=seed,
+                prefilter=True,
+                hidden=1024,
             )
         )
     if key in {"LRIVF+PQ-FIXEDPROBE", "LRIVFPQ-FIXEDPROBE", "LRIVFPQ_FIXED_PROBE", "LRIVFPQ-FIXED-PROBE"}:

@@ -126,7 +126,9 @@ def test_storage_contract_counts_one_canonical_corpus_only_when_required() -> No
 def test_query_schedules_have_distinct_reachable_caps() -> None:
     assert [schedule.operating_point_id for schedule in PROPOSED_QUERY_SCHEDULES] == [
         "economy",
+        "economy-balanced",
         "balanced",
+        "balanced-recall",
         "recall-oriented",
     ]
     for schedule in PROPOSED_QUERY_SCHEDULES:
@@ -173,8 +175,8 @@ def test_release_method_surface_has_one_identity_for_every_final_variant() -> No
     }
     with pytest.raises(ValueError):
         canonical_method_id("LRIVF-PQ")
-    assert METHODS["LRIVF"].display_name == "LRIVF"
-    assert METHODS["LRIVF+PQ"].display_name == "LRIVF+PQ"
+    assert METHODS["LRIVF"].display_name == "LR-IVF (exact)"
+    assert METHODS["LRIVF+PQ"].display_name == "LR-IVF"
     assert METHODS["LRIVF"].family == "lrivf"
     assert METHODS["LRIVF+PQ"].family == "lrivfpq"
     assert METHODS["IVFPQ"].requires_full_vectors is False

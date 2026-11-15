@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import urllib.request
 from dataclasses import dataclass
@@ -38,8 +39,22 @@ def _normalize_if_cosine(arr: np.ndarray, metric: str) -> np.ndarray:
 
 def _write_json(path: Path, payload: dict[str, object]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp = path.with_name(path.name + f".tmp-{os.getpid()}")
+    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
     return path
+
+
+def _atomic_save_npy(path: Path, array: np.ndarray) -> None:
+    """np.save to a temporary file in the same directory, then os.replace."""
+    tmp = path.with_name(path.stem + f".tmp-{os.getpid()}.npy")
+    np.save(tmp, array)
+    os.replace(tmp, path)
+
+
+def router_sample_key(dataset: str, *, max_samples: int, seed: int) -> str:
+    """'full' when every vector is used (the seed cannot matter), else 'seed<k>'."""
+    return "full" if DATASETS[dataset].indexed_size <= int(max_samples) else f"seed{int(seed)}"
 
 
 def _load_hdf5_train_queries(dataset: str, data_root: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -266,15 +281,18 @@ def prepare_glove10k(data_root: Path, *, force: bool = False) -> Path:
     q_sims = q_normed @ train_normed.T
     neighbors100 = _sorted_topk_ids(q_sims, k)
 
-    np.save(train_path, train)
-    np.save(query_path, queries)
-    np.save(gt_path, gt)
-    np.save(neigh_path, neighbors100.astype(np.int32))
-    np.save(norms_path, norms)
+    _atomic_save_npy(train_path, train)
+    _atomic_save_npy(query_path, queries)
+    _atomic_save_npy(gt_path, gt)
+    _atomic_save_npy(neigh_path, neighbors100.astype(np.int32))
+    _atomic_save_npy(norms_path, norms)
 
-    mm = np.memmap(memmap_path, dtype=np.float32, mode="w+", shape=train.shape)
+    memmap_tmp = memmap_path.with_name(memmap_path.name + f".tmp-{os.getpid()}")
+    mm = np.memmap(memmap_tmp, dtype=np.float32, mode="w+", shape=train.shape)
     mm[:] = train
     mm.flush()
+    del mm
+    os.replace(memmap_tmp, memmap_path)
     return out_dir
 
 
@@ -294,19 +312,16 @@ def prepare_learned_dataset(
     if dataset == "glove10k":
         return prepare_glove10k(data_root, force=force)
 
-    router_train_path = base / "router_train.npy"
-    router_gt_path = base / "router_groundtruth.npy"
-    router_pick_path = base / "router_pick.npy"
-    query_path = base / "queries.npy"
-    neigh_path = base / "neighbors100.npy"
-    meta_path = base / "router_meta.json"
+    key = router_sample_key(dataset, max_samples=max_samples, seed=seed)
+    target = base / "router" / key
 
     expected_meta = {
         "dataset": dataset,
         "metric": spec.metric,
         "max_samples": int(max_samples),
         "k": int(k),
-        "seed": int(seed),
+        # The seed only matters when the router sample is a subsample; for 'full' it is unused.
+        "seed": int(seed) if key != "full" else None,
         # Any dataset larger than the supervision cap is subsampled uniformly
         # at random (seeded). The former prefix mode silently assumed the
         # on-disk vector order is unbiased, which ann-benchmarks does not
@@ -314,23 +329,31 @@ def prepare_learned_dataset(
         "sampling_mode": "random_without_replacement",
     }
 
-    ready = (
-        router_train_path.exists()
-        and router_gt_path.exists()
-        and query_path.exists()
-        and neigh_path.exists()
-        and meta_path.exists()
-    )
-    if ready and not force:
+    def _target_ready() -> bool:
+        if not (
+            (target / "router_train.npy").exists()
+            and (target / "router_groundtruth.npy").exists()
+            and (target / "router_meta.json").exists()
+        ):
+            return False
         try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta = json.loads((target / "router_meta.json").read_text(encoding="utf-8"))
         except Exception:
-            meta = None
-        if meta == expected_meta:
-            return base
+            return False
+        return meta == expected_meta
 
-    base.mkdir(parents=True, exist_ok=True)
-    full_train, queries, query_neighbors = _load_hdf5_train_queries(dataset, data_root)
+    if os.environ.get("LRIVF_NO_PREPARE") == "1" and not _target_ready():
+        raise RuntimeError(f"router sample {dataset}/{key} missing: run `make prepare` first")
+    if _target_ready() and not force:
+        return target
+
+    (base / "router").mkdir(parents=True, exist_ok=True)
+    tmp_dir = base / "router" / f"{key}.tmp-{os.getpid()}"
+    if tmp_dir.exists():
+        shutil.rmtree(tmp_dir)
+    tmp_dir.mkdir(parents=True)
+
+    full_train, _, _ = _load_hdf5_train_queries(dataset, data_root)
 
     if full_train.shape[0] > max_samples:
         rng = np.random.default_rng(seed)
@@ -342,16 +365,20 @@ def prepare_learned_dataset(
 
     router_gt = _exact_self_knn(router_train, k=k, metric=spec.metric)
 
-    np.save(router_train_path, router_train.astype(np.float32, copy=False))
-    np.save(router_gt_path, router_gt.astype(np.int32, copy=False))
-    np.save(query_path, queries.astype(np.float32, copy=False))
-    np.save(neigh_path, query_neighbors.astype(np.int32, copy=False))
+    np.save(tmp_dir / "router_train.npy", router_train.astype(np.float32, copy=False))
+    np.save(tmp_dir / "router_groundtruth.npy", router_gt.astype(np.int32, copy=False))
     if pick is not None:
-        np.save(router_pick_path, pick.astype(np.int32, copy=False))
-    elif router_pick_path.exists():
-        router_pick_path.unlink()
-    _write_json(meta_path, expected_meta)
-    return base
+        np.save(tmp_dir / "router_pick.npy", pick.astype(np.int32, copy=False))
+    _write_json(tmp_dir / "router_meta.json", expected_meta)
+
+    if _target_ready() and not force:
+        # Another process finished the same sample while this one was computing.
+        shutil.rmtree(tmp_dir)
+        return target
+    if target.exists():
+        shutil.rmtree(target)
+    os.replace(tmp_dir, target)
+    return target
 
 
 def load_learned_dataset(
@@ -392,10 +419,11 @@ def load_learned_dataset(
         force=force_prepare,
     )
     full_train, _, _ = _load_hdf5_train_queries(dataset, data_root)
+    data_dir = data_root / spec.key
     router_train = np.load(base / "router_train.npy").astype(np.float32, copy=False)
     router_neighbors = np.load(base / "router_groundtruth.npy").astype(np.int32, copy=False)
-    queries = np.load(base / "queries.npy").astype(np.float32, copy=False)
-    eval_neighbors = np.load(base / "neighbors100.npy").astype(np.int32, copy=False)
+    queries = np.load(data_dir / "queries.npy").astype(np.float32, copy=False)
+    eval_neighbors = np.load(data_dir / "neighbors100.npy").astype(np.int32, copy=False)
     sample_ids = None
     router_pick_path = base / "router_pick.npy"
     if router_pick_path.exists():
@@ -455,6 +483,26 @@ def load_queries_only(dataset: str, data_root: Path) -> np.ndarray:
     return queries[:q_cap].astype(np.float32, copy=False)
 
 
+def convert_dataset(dataset: str, data_root: Path) -> Path:
+    """Write queries.npy and neighbors100.npy for one dataset from its hdf5 (atomic)."""
+    if dataset == "glove10k":
+        return prepare_glove10k(data_root)
+    spec = DATASETS[dataset]
+    h5_path = data_root / spec.key / spec.hdf5_filename
+    if not h5_path.exists():
+        raise FileNotFoundError(f"Missing dataset file: {h5_path}")
+    with h5py.File(h5_path, "r") as handle:
+        queries = np.array(handle["test"], dtype=np.float32)
+        neighbors = np.array(handle["neighbors"], dtype=np.int32)
+    out_dir = data_root / spec.key
+    for name, arr in (("queries", queries.astype(np.float32, copy=False)),
+                      ("neighbors100", neighbors.astype(np.int32, copy=False))):
+        tmp = out_dir / f"{name}.tmp.npy"
+        np.save(tmp, arr)
+        os.replace(tmp, out_dir / f"{name}.npy")
+    return out_dir
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Dataset metadata and download helper.")
     parser.add_argument("datasets", nargs="*", help="Datasets to list or download.")
@@ -462,6 +510,10 @@ def main() -> None:
     parser.add_argument("--download", action="store_true", help="Download or prepare datasets.")
     parser.add_argument("--force", action="store_true", help="Force regeneration where supported.")
     parser.add_argument("--list", action="store_true", help="List supported datasets.")
+    parser.add_argument(
+        "--convert", action="store_true",
+        help="Write queries.npy and neighbors100.npy from each hdf5 (glove10k: generate it).",
+    )
     args = parser.parse_args()
 
     if args.list:
@@ -475,6 +527,11 @@ def main() -> None:
 
     datasets = parse_datasets(args.datasets)
     data_root = Path(args.data_root).expanduser().resolve()
+
+    if args.convert:
+        for key in datasets:
+            print(f"[datasets] converted: {convert_dataset(key, data_root)}")
+        return
 
     if not args.download:
         for key in datasets:

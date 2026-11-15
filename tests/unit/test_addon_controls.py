@@ -152,7 +152,7 @@ def test_addon_methods_stay_out_of_the_frozen_main_matrix():
         "LRIVF+PQ-NoMultiAssign", "LRIVF+PQ-RandomReplicate", "LRIVF+PQ-LoadAwareReplicate",
         "LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-GeoEntropyProbe",
     }
-    assert ADDON_LOSS_VARIANTS == ("LRIVF+PQ-SoftmaxCE",)
+    assert ADDON_LOSS_VARIANTS == ("LRIVF+PQ-SoftmaxCE", "LRIVF+PQ-Epochs60", "LRIVF+PQ-Hidden1024")
     assert "LRIVF+PQ-SoftmaxCE" not in ADDON_ABLATION_METHODS  # trains its own router
 
 

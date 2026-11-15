@@ -43,9 +43,12 @@ class QuerySchedule:
 
 PROPOSED_QUERY_SCHEDULES = (
     QuerySchedule("economy", m_base=3, entropy_scale=5.0, m_max=11),
+    QuerySchedule("economy-balanced", m_base=4, entropy_scale=7.5, m_max=15),
     QuerySchedule("balanced", m_base=5, entropy_scale=10.0, m_max=20),
+    QuerySchedule("balanced-recall", m_base=6, entropy_scale=12.5, m_max=25),
     QuerySchedule("recall-oriented", m_base=8, entropy_scale=15.0, m_max=30),
 )
+FIXED_PROBE_SWEEP = (3, 5, 7, 10, 14, 20)
 
 # Rounded mean probe counts recorded from the prior balanced schedule.  These
 # are frozen references, not values re-estimated from the treatment run.

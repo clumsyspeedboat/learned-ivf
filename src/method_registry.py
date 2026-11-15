@@ -34,14 +34,14 @@ class MethodSpec:
 
 _SPECS = (
     MethodSpec("HNSW", "HNSW", "graph", "exact-graph", 0, "#1b9e77", "o", ("competitiveness", "main")),
-    MethodSpec("IVF", "IVF", "classical-ivf", "exact-scan", 1, "#d95f02", "s", ("competitiveness", "main")),
+    MethodSpec("IVF", "IVF-Flat", "classical-ivf", "exact-scan", 1, "#d95f02", "s", ("competitiveness", "main")),
     MethodSpec(
-        "IVFPQ", "IVFPQ", "classical-ivf", "codes-only", 2, "#a6761d", "o",
+        "IVFPQ", "IVF-PQ", "classical-ivf", "codes-only", 2, "#a6761d", "o",
         ("competitiveness", "main"), compressed=True, requires_full_vectors=False,
     ),
     MethodSpec(
         "IVFPQ+R",
-        "IVFPQ+R",
+        "IVF-PQ+R",
         "classical-ivf",
         "pq-rerank",
         3,
@@ -75,7 +75,7 @@ _SPECS = (
     ),
     MethodSpec(
         "NeuralLSH",
-        "Neural LSH",
+        "Neural LSH†",
         "learned-partition",
         "exact-scan",
         6,
@@ -97,7 +97,7 @@ _SPECS = (
     ),
     MethodSpec(
         "LRIVF",
-        "LRIVF",
+        "LR-IVF (exact)",
         "lrivf",
         "exact-scan",
         8,
@@ -110,7 +110,7 @@ _SPECS = (
     ),
     MethodSpec(
         "LRIVF+PQ",
-        "LRIVF+PQ",
+        "LR-IVF",
         "lrivfpq",
         "pq-cascade",
         9,
@@ -139,7 +139,7 @@ _SPECS = (
     ),
     MethodSpec(
         "LRIVF+PQ-NoMultiAssign",
-        "LRIVF+PQ (no multi-assignment)",
+        "LR-IVF w/o copies",
         "lrivfpq",
         "pq-cascade-single-assignment",
         20,
@@ -153,7 +153,7 @@ _SPECS = (
     ),
     MethodSpec(
         "LRIVF+PQ-FixedProbe",
-        "LRIVF+PQ (fixed probing)",
+        "LR-IVF w/o adaptive probes",
         "lrivfpq",
         "pq-cascade-fixed-probe",
         21,
@@ -167,7 +167,7 @@ _SPECS = (
     ),
     MethodSpec(
         "LRIVF+PQ-NoCascade",
-        "LRIVF+PQ (no cascade)",
+        "LR-IVF w/o cascade",
         "lrivfpq",
         "pq-full-adc",
         22,
@@ -181,7 +181,7 @@ _SPECS = (
     ),
     MethodSpec(
         "LRIVF+PQ-StandardCodes",
-        "LRIVF+PQ (standard codes)",
+        "LR-IVF w/o planned codes",
         "lrivfpq",
         "pq-cascade-standard-codes",
         23,
@@ -197,7 +197,7 @@ _SPECS = (
     # out of the frozen main matrix: run_plan.json and its validator are unchanged.
     MethodSpec(
         "LRIVF+PQ-RandomReplicate",
-        "LRIVF+PQ (random replication)",
+        "copies: random",
         "lrivfpq",
         "pq-cascade-random-replication",
         24,
@@ -211,7 +211,7 @@ _SPECS = (
     ),
     MethodSpec(
         "LRIVF+PQ-LoadAwareReplicate",
-        "LRIVF+PQ (load-aware replication)",
+        "copies: load-aware",
         "lrivfpq",
         "pq-cascade-load-aware-replication",
         25,
@@ -225,7 +225,7 @@ _SPECS = (
     ),
     MethodSpec(
         "LRIVF+PQ-GeoSpillReplicate",
-        "LRIVF+PQ (geometric spilling)",
+        "copies: geometric (LR-IVF + geo. spill)",
         "lrivfpq",
         "pq-cascade-geometric-spill",
         26,
@@ -239,7 +239,7 @@ _SPECS = (
     ),
     MethodSpec(
         "LRIVF+PQ-GeoEntropyProbe",
-        "LRIVF+PQ (geometric-entropy probing)",
+        "probe signal: geometric",
         "lrivfpq",
         "pq-cascade-geometric-entropy-probe",
         27,
@@ -253,10 +253,38 @@ _SPECS = (
     ),
     MethodSpec(
         "LRIVF+PQ-SoftmaxCE",
-        "LRIVF+PQ (softmax cross-entropy router)",
+        "loss: softmax CE",
         "lrivfpq",
         "pq-cascade-softmax-ce-router",
         28,
+        "#9e9ac8",
+        "P",
+        ("addon-loss",),
+        learned=True,
+        compressed=True,
+        exact_rerank=True,
+        default_seed_count=3,
+    ),
+    MethodSpec(
+        "LRIVF+PQ-Epochs60",
+        "LR-IVF, 60 epochs",
+        "lrivfpq",
+        "pq-cascade-epochs60",
+        29,
+        "#9e9ac8",
+        "P",
+        ("addon-loss",),
+        learned=True,
+        compressed=True,
+        exact_rerank=True,
+        default_seed_count=3,
+    ),
+    MethodSpec(
+        "LRIVF+PQ-Hidden1024",
+        "LR-IVF, 1024 hidden units",
+        "lrivfpq",
+        "pq-cascade-hidden1024",
+        31,
         "#9e9ac8",
         "P",
         ("addon-loss",),
@@ -306,6 +334,8 @@ _ALIASES = {
     "LRIVFPQ-GEO-ENTROPY-PROBE": "LRIVF+PQ-GeoEntropyProbe",
     "LRIVFPQ_SOFTMAXCE": "LRIVF+PQ-SoftmaxCE",
     "LRIVFPQ-SOFTMAX-CE": "LRIVF+PQ-SoftmaxCE",
+    "LRIVFPQ-EPOCHS60": "LRIVF+PQ-Epochs60",
+    "LRIVFPQ-HIDDEN1024": "LRIVF+PQ-Hidden1024",
 }
 
 
