@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import sys
+import traceback
+from pathlib import Path
+
+from artifacts import write_json
+from cli_run_competitiveness import (
+    _CHECKPOINT_ABLATIONS,
+    _CLASSICAL_SWEEPS,
+    _QUERY_SWEEP_METHODS,
+    _make_method,
+    _query_operating_points,
+    _validate_checkpoint_compatibility,
+)
+from datasets import load_search_dataset
+from method_registry import canonical_method_id, decorate_method_row
+from run_contract import (
+    build_run_request,
+    config_payload,
+    experiment_cell_dir,
+    mark_completed_cell,
+    validate_completed_cell,
+    write_run_request,
+)
+
+_STUDIES = {"main": "competitiveness", "decomposition": "decomposition", "variants": "variants"}
+
+
+def _write_stamp(path: Path, study: str, dataset: str, method_id: str, seed: int,
+                 request: dict, exp_dir: Path, rows: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "study": study, "dataset": dataset, "method_id": method_id, "seed": seed,
+        "request_hash": request["request_hash"], "experiment_dir": str(exp_dir), "rows": rows,
+        "finished_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _run(args: argparse.Namespace) -> int:
+    repo_root = Path(__file__).resolve().parents[1]
+    root = Path(args.campaign_root)
+    exp_root = root / "experiments"
+    data_root = Path(args.data_root)
+    stamp = Path(args.stamp)
+    X, K, M, study = args.dataset, args.seed, args.method, args.study
+    method_id = canonical_method_id(M)
+    method = _make_method(M, X, seed=K)
+    config = config_payload(method)
+    if method_id in _CLASSICAL_SWEEPS:
+        config["operating_points"] = list(_CLASSICAL_SWEEPS[method_id])
+    elif method_id in _QUERY_SWEEP_METHODS:
+        config["query_operating_points"] = list(_query_operating_points(method_id))
+    else:
+        raise SystemExit(f"{method_id} has no sweep")
+    study_name = _STUDIES[study]
+    request = build_run_request(
+        repo_root=repo_root, data_root=data_root, dataset=X, method_id=method_id,
+        requested_method=M, seed=K, config=config, study=study_name, operating_point_id="frontier",
+    )
+    exp_dir = experiment_cell_dir(exp_root, request)
+    valid, reason = validate_completed_cell(exp_dir, request)
+    if valid:
+        rows = json.loads((exp_dir / "competitiveness_summary.json").read_text(encoding="utf-8"))
+        _write_stamp(stamp, study, X, method_id, K, request, exp_dir, len(rows))
+        return 0
+    if (exp_dir / "RUN_DONE.json").exists():
+        print(reason)
+        return 2
+    kwargs = {"data_root": data_root, "exp_dir": exp_dir, "force_prepare": False}
+    if method_id in _CHECKPOINT_ABLATIONS:
+        full = build_run_request(
+            repo_root=repo_root, data_root=data_root, dataset=X, method_id="LRIVF+PQ",
+            requested_method="LRIVF+PQ", seed=K,
+            config=_full_config(X, K), study="competitiveness", operating_point_id="frontier",
+        )
+        full_dir = experiment_cell_dir(exp_root, full)
+        ok, why = validate_completed_cell(full_dir, full)
+        if not ok:
+            print(why)
+            return 3
+        _validate_checkpoint_compatibility(full_dir, request)
+        kwargs["router_checkpoint_dir"] = full_dir
+    write_run_request(exp_dir, request)
+    if method_id in _CLASSICAL_SWEEPS:
+        train, queries, neighbors = load_search_dataset(X, data_root)
+        raw = method.run_sweep(train, queries, neighbors, exp_dir, data_root=data_root,
+                               operating_points=_CLASSICAL_SWEEPS[method_id])
+    elif method_id == "LIRA":
+        raw = method.run_competitiveness_sweep(**kwargs)
+    else:
+        raw = method.run_competitiveness_sweep(**kwargs, operating_points=list(_query_operating_points(method_id)))
+    rows = []
+    for r in raw:
+        row = decorate_method_row(r, requested_method=M)
+        row["operating_point_id"] = str(row.get("operating_point_id") or "default")
+        row["request_hash"] = request["request_hash"]
+        row["experiment_dir"] = str(exp_dir)
+        row["study"] = study
+        rows.append(row)
+    write_json(exp_dir / "competitiveness_summary.json", rows)
+    mark_completed_cell(exp_dir, request, rows)
+    _write_stamp(stamp, study, X, method_id, K, request, exp_dir, len(rows))
+    return 0
+
+
+def _full_config(dataset: str, seed: int) -> dict:
+    """Config of the main LRIVF+PQ cell, built exactly like the main cell's."""
+    m = _make_method("LRIVF+PQ", dataset, seed=seed)
+    cfg = config_payload(m)
+    cfg["query_operating_points"] = list(_query_operating_points("LRIVF+PQ"))
+    return cfg
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="Run exactly one campaign cell.")
+    p.add_argument("--campaign-root", required=True)
+    p.add_argument("--study", required=True, choices=sorted(_STUDIES))
+    p.add_argument("--dataset", required=True)
+    p.add_argument("--method", required=True)
+    p.add_argument("--seed", type=int, required=True)
+    p.add_argument("--data-root", required=True)
+    p.add_argument("--stamp", required=True)
+    args = p.parse_args()
+    try:
+        rc = _run(args)
+    except SystemExit as exc:
+        if exc.code not in (0, None):
+            print(exc.code, file=sys.stderr)
+            rc = 1
+        else:
+            rc = 0
+    except Exception:
+        traceback.print_exc()
+        rc = 1
+    sys.exit(rc)
+
+
+if __name__ == "__main__":
+    main()
