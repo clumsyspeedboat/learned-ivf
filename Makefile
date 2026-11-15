@@ -50,7 +50,7 @@ status:    ## done/failed/pending per method
 compare:   ## needs REF=<file>: compare with an earlier campaign
 	$(PY) report/compare_reference.py --campaign-root $(ROOT) --reference $(REF)
 smoke:     ## smoke campaign on glove10k, then report
-	$(MAKE) CAMPAIGN=smoke JOBS=$(SMOKE_JOBS) run report
+	$(MAKE) CAMPAIGN=smoke JOBS=$(SMOKE_JOBS) THREADS_LEARNED=4 THREADS_PREPARE=4 run report
 qps:       ## clean-timing campaign, one cell at a time
 	$(MAKE) CAMPAIGN=qps JOBS=1 run report
 all: env deps data build test dry-run smoke ## the paper campaign, end to end
