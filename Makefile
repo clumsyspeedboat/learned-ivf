@@ -1,0 +1,57 @@
+SHELL := bash
+.SHELLFLAGS := -eu -o pipefail -c
+include config.mk
+CAMPAIGN ?= paper
+ROOT := $(RUNS_ROOT)/$(CAMPAIGN)
+ST   := $(ROOT)/stamps
+export PY DATA_ROOT THREADS_LRIVF THREADS_LEARNED THREADS_CLASSICAL THREADS_PREPARE THREADS_QPS NEURALLSH_TIMEOUT_H NICE
+export PATH := $(dir $(shell command -v $(PY))):$(PATH)
+# Code identity, frozen per make invocation: run_contract refuses to run if src/ changes mid-run.
+export LRIVF_RUNTIME_FINGERPRINT := $(shell PYTHONPATH=src $(PY) -c 'from pathlib import Path; from run_contract import runtime_source_manifest; print(runtime_source_manifest(Path(".").resolve())["fingerprint"])')
+unexport LRIVF_RUNTIME_ENVIRONMENT_FINGERPRINT
+.PHONY: help env deps data build test plan prepare dry-run run report status compare smoke qps all
+
+define BUILD_CMDS
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLRIVFPQ_NATIVE_ARCH=native -DPython_EXECUTABLE=$$(command -v $(PY)) -Dpybind11_DIR=$$($(PY) -m pybind11 --cmakedir)
+cmake --build build -j 4
+cp build/lrivfpq_native*.so src/
+mkdir -p $(ST) && touch $(ST)/build.done
+endef
+
+help:      ## list targets
+	@grep -E '^[a-z-]+:.*##' Makefile | sed 's/:.*## /\t/'
+env:       ## check Python, packages and versions; write $(ROOT)/env.txt
+	@mkdir -p $(ROOT)
+	@$(PY) scripts/check_env.py | tee $(ROOT)/env.txt
+deps:      ## install mrpt into build/pydeps
+	@mkdir -p build/pydeps
+	$(PY) -m pip install --no-deps --no-build-isolation --target build/pydeps mrpt==2.0.4
+data:      ## download or copy datasets (FROM_LOCAL=dir copies instead of downloading)
+	@PY=$(PY) bash scripts/data.sh --data-root $(DATA_ROOT) $(if $(FROM_LOCAL),--from-local $(FROM_LOCAL))
+build:     ## cmake configure+build; copy the .so to src/; mark the build done
+	@$(BUILD_CMDS)
+$(ST)/build.done:
+	@$(BUILD_CMDS)
+test: build ## run the unit tests
+	PYTHONPATH=src:build/pydeps OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 TF_NUM_INTRAOP_THREADS=2 TF_NUM_INTEROP_THREADS=1 CUDA_VISIBLE_DEVICES= nice -n $(NICE) $(PY) -m pytest -q
+plan:      ## write the cell plan for CAMPAIGN
+	@$(PY) pipeline/plan.py --campaign $(CAMPAIGN) --runs-root $(RUNS_ROOT) $(if $(SKIP_FAILED),--skip-failed)
+prepare:   ## router samples are prepared as dependencies of the cells; run `make run`
+	@echo "router samples are prepared by the prepare stamps of the plan"
+dry-run: plan ## run nothing; check that the plan can start
+	@PYTHONPATH=src:build/pydeps $(PY) pipeline/dry_run.py --campaign-root $(ROOT) --data-root $(DATA_ROOT)
+	@n=$$($(MAKE) -n -f Makefile -f $(ROOT)/plan/cells.mk CAMPAIGN=$(CAMPAIGN) cells | grep -c "scripts/cell.sh"); echo "[dry-run] cells make would run: $$n"
+run: plan  ## run all pending cells (resumable); exit nonzero if any cell failed
+	@rc=0; $(MAKE) -k -j$(JOBS) -f Makefile -f $(ROOT)/plan/cells.mk CAMPAIGN=$(CAMPAIGN) cells || rc=$$?; $(MAKE) status CAMPAIGN=$(CAMPAIGN); exit $$rc
+report:    ## collect, test hypotheses, draw figures
+	PYTHONPATH=src:build/pydeps $(PY) report/run_all.py --campaign-root $(ROOT) --data-root $(DATA_ROOT)
+status:    ## done/failed/pending per method
+	@$(PY) pipeline/status.py --campaign-root $(ROOT)
+compare:   ## needs REF=<file>: compare with an earlier campaign
+	$(PY) report/compare_reference.py --campaign-root $(ROOT) --reference $(REF)
+smoke:     ## smoke campaign on glove10k, then report
+	$(MAKE) CAMPAIGN=smoke JOBS=$(SMOKE_JOBS) run report
+qps:       ## clean-timing campaign, one cell at a time
+	$(MAKE) CAMPAIGN=qps JOBS=1 run report
+all: env deps data build test dry-run smoke ## the paper campaign, end to end
+	$(MAKE) CAMPAIGN=paper run report
