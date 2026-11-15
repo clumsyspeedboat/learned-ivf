@@ -22,7 +22,7 @@ help:      ## list targets
 	@grep -E '^[a-z-]+:.*##' Makefile | sed 's/:.*## /\t/'
 env:       ## check Python, packages and versions; write $(ROOT)/env.txt
 	@mkdir -p $(ROOT)
-	@$(PY) scripts/check_env.py | tee $(ROOT)/env.txt
+	@PYTHONPATH=build/pydeps $(PY) scripts/check_env.py | tee $(ROOT)/env.txt
 deps:      ## install mrpt into build/pydeps
 	@mkdir -p build/pydeps
 	$(PY) -m pip install --no-deps --no-build-isolation --target build/pydeps mrpt==2.0.4
