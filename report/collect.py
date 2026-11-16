@@ -13,7 +13,15 @@ from method_registry import METHODS  # noqa: E402
 
 ROW_COLS = ["study", "dataset", "method_id", "display_name", "seed", "operating_point_id", "recall_at_1",
             "recall_at_10", "recall_at_100", "avg_computations", "avg_probe_count", "qps_batch_1",
-            "qps_batch_256", "total_serving_payload_mb", "build_total_s", "router_train_s", "experiment_dir"]
+            "qps_batch_256", "total_serving_payload_mb", "build_total_s", "router_train_s",
+            # build-time breakdown: geometric methods report build_train_s (k-means / PQ / tree training)
+            # and build_add_s; learned ones report initialization_s, router_train_s, index_build_compute_s
+            "build_train_s", "build_add_s", "initialization_s", "index_build_compute_s",
+            # index size: structure only (lists, graph, trees, codes) vs including the stored vectors
+            "index_size_without_vectors_mb", "index_size_with_vectors_mb", "index_overhead_mb",
+            "canonical_vector_payload_mb", "query_mem_peak_rss_mb",
+            # True for decomposition cells: router training happened once in the main cell
+            "reused_router_checkpoint", "experiment_dir"]
 REP_COLS = ["study", "dataset", "method_id", "seed", "extra_copies", "copy_budget", "list_size_max",
             "jaccard_with_router_confidence", "geo_tau", "experiment_dir"]
 
@@ -69,6 +77,10 @@ def main() -> None:
                 row["operating_point_id"] = "default"
             if row["router_train_s"] == "":
                 row["router_train_s"] = r.get("train_s", r.get("router_train_time_s", ""))
+            tm = exp / "train_metrics.json"
+            if row["reused_router_checkpoint"] == "" and tm.exists():
+                row["reused_router_checkpoint"] = json.loads(tm.read_text(encoding="utf-8")).get(
+                    "reused_router_checkpoint", "")
             rows.append(row)
         rs = exp / "staging" / "replication_stats.json"
         if rs.exists():
