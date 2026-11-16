@@ -16,6 +16,12 @@ unset LRIVF_RUNTIME_ENVIRONMENT_FINGERPRINT
 slug=$(basename "$(dirname "$stamp")")
 log="$root/logs/cells/$study/$ds/$slug-seed$seed.log"
 mkdir -p "$(dirname "$log")" "$(dirname "$stamp")"
+# One runner per cell: a second make (or a resumed campaign) skips a cell that is already running.
+exec 9>"$stamp.lock"
+if ! flock -n 9; then
+  echo "[cell] skip   $study/$ds/$method/seed$seed (already running elsewhere)"
+  exit 0
+fi
 rm -f "$stamp.failed"
 limit=()
 [[ "$method" == "NeuralLSH" ]] && limit=(timeout --signal=TERM --kill-after=5m "${NEURALLSH_TIMEOUT_H}h")
