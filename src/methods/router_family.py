@@ -581,6 +581,13 @@ class RouterConfig:
     rank_alpha: float = 0.5
     query_routing: str = "router"  # also "kmeans_centroids"
     copies_enabled: bool = True  # False only for NoCopiesSameLists
+    # Geometric-recipe copy budget: when set, round(copy_fraction * N) points are spilled (None = the
+    # budget LR-IVF's confidence rule would spend on the same router).
+    copy_fraction: float | None = None
+    # Serve the router's argmax list as primary through the explicit-primary lookup (factorial cells).
+    argmax_primaries: bool = False
+    # Train a fresh router on the k-means lists and PQ state of the main LRIVF+PQ checkpoint (no re-clustering).
+    train_from_shared_init: bool = False
     return_candidates_k: int | None = None
     seed: int = 0
 
@@ -633,6 +640,9 @@ class FitState:
     entropy_reference: np.ndarray | None = None
     # Runtime-only cache of the k-means centroid router (centroids view, squared norms).
     kmeans_router: tuple[np.ndarray, np.ndarray] | None = None
+    # Centroids of the served primary lists (geo view), NaN rows for empty lists; list_centroids routing.
+    list_centroids: np.ndarray | None = None
+    list_router: tuple[np.ndarray, np.ndarray] | None = None
     # Runtime-only cache for the native serving path (dim perm, precomputed
     # list/codebook ADC terms, metric-normalized centroids). Never persisted.
     adc_precompute: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
@@ -1123,6 +1133,11 @@ def _load_fit_state(exp_dir: Path, cfg: RouterConfig) -> FitState:
             if (staging_dir / "entropy_reference.npz").exists()
             else None
         ),
+        list_centroids=(
+            np.load(staging_dir / "list_centroids.npy")
+            if (staging_dir / "list_centroids.npy").exists()
+            else None
+        ),
     )
 
 
@@ -1253,6 +1268,42 @@ _ABLATION_BEHAVIOR_FIELDS: dict[str, frozenset[str]] = {
         {"primary_assignment", "assignment_strategy", "probe_depth", "probing_strategy",
          "m_base", "m_max", "probe_allocation"}
     ),
+    "GeoRecipe+PQ-C0": frozenset(
+        {"primary_assignment", "query_routing", "assignment_strategy", "probe_depth",
+         "probing_strategy", "m_base", "m_max", "copy_fraction"}
+    ),
+    "GeoRecipe+PQ-C10": frozenset(
+        {"primary_assignment", "query_routing", "assignment_strategy", "probe_depth",
+         "probing_strategy", "m_base", "m_max", "copy_fraction"}
+    ),
+    "GeoRecipe+PQ-C25": frozenset(
+        {"primary_assignment", "query_routing", "assignment_strategy", "probe_depth",
+         "probing_strategy", "m_base", "m_max", "copy_fraction"}
+    ),
+    "GeoRecipe+PQ-C50": frozenset(
+        {"primary_assignment", "query_routing", "assignment_strategy", "probe_depth",
+         "probing_strategy", "m_base", "m_max", "copy_fraction"}
+    ),
+    "GeoRecipe+PQ-NoCascade": frozenset(
+        {"primary_assignment", "query_routing", "assignment_strategy", "probe_depth",
+         "probing_strategy", "m_base", "m_max",
+         "pq_prefilter_enabled", "adaptive_keep_enabled", "difficulty_keep_enabled"}
+    ),
+    "Factorial-KMeansLists-MLP": frozenset(
+        {"primary_assignment", "assignment_strategy", "probe_depth", "probing_strategy", "m_base", "m_max",
+         "reassign_interval", "train_from_shared_init"}
+    ),
+    "Factorial-LearnedLists-Centroid": frozenset(
+        {"argmax_primaries", "assignment_strategy", "query_routing", "probe_depth", "probing_strategy",
+         "m_base", "m_max"}
+    ),
+    "Factorial-LearnedLists-MLP": frozenset(
+        {"argmax_primaries", "assignment_strategy", "probe_depth", "probing_strategy", "m_base", "m_max"}
+    ),
+    "LRIVF+PQ-Tau050": frozenset({"assignment_threshold"}),
+    "LRIVF+PQ-Tau090": frozenset({"assignment_threshold"}),
+    "LRIVF+PQ-R2": frozenset({"max_assignments"}),
+    "LRIVF+PQ-R4": frozenset({"max_assignments"}),
     "GeoRecipe+PQ": frozenset(
         {"primary_assignment", "query_routing", "assignment_strategy", "probe_depth",
          "probing_strategy", "m_base", "m_max"}
@@ -2270,6 +2321,59 @@ def _kmeans_router_view(state: FitState, metric: str) -> tuple[np.ndarray, np.nd
     return state.kmeans_router
 
 
+def _shared_kmeans_init(router_train: np.ndarray, centroids: np.ndarray, cfg: RouterConfig) -> InitState:
+    """Router-training labels from loaded k-means centroids (no clustering), as ``_ivf_assignments`` assigns them."""
+
+    train_used = _normalize_if_cosine(router_train, cfg.metric).astype(np.float32, copy=False)
+    cents = np.ascontiguousarray(centroids, dtype=np.float32)
+    if faiss is not None:
+        index = faiss.IndexFlatL2(cents.shape[1])
+        index.add(cents)
+        _, ids = index.search(train_used, 1)
+        base = ids.reshape(-1).astype(np.int32, copy=False)
+    else:
+        d2 = (np.sum(train_used**2, axis=1, keepdims=True) + np.sum(cents**2, axis=1)[None, :]
+              - 2.0 * train_used @ cents.T)
+        base = np.argmin(d2, axis=1).astype(np.int32, copy=False)
+    parts = cfg.index_partitions
+    identity = np.tile(np.arange(parts, dtype=np.int32), (cfg.repetitions, 1))
+    return InitState(
+        assignments=np.tile(base, (cfg.repetitions, 1)),
+        ivf_centroids=cents,
+        ivf_perms=identity,
+        ivf_inv_perms=identity.copy(),
+    )
+
+
+def _load_shared_pq(staging: Path, cfg: RouterConfig):
+    """PQ codebooks, codes and dimension permutation of the main cell (byte-identical sharing)."""
+
+    codebooks = np.load(staging / "pq_codebooks.npy").astype(np.float32, copy=False)
+    codes = np.load(staging / "pq_codes.npy").astype(np.uint8, copy=False)
+    perm_path = staging / "pq_dim_perm.npy"
+    d_pad = codebooks.shape[0] * codebooks.shape[2]
+    dim_perm = (
+        np.load(perm_path).astype(np.int32, copy=False)
+        if perm_path.exists()
+        else np.arange(d_pad, dtype=np.int32)
+    )
+    engine = FaissPQEngine.from_codebooks(codebooks, cfg.pq_bits, opq_matrix=None)
+    return codebooks, codes, engine, dim_perm
+
+
+def _list_router_view(state: FitState) -> tuple[np.ndarray, np.ndarray]:
+    """Centroids of the served primary lists and their squared norms (+inf for empty lists)."""
+
+    if state.list_router is None:
+        if state.list_centroids is None:
+            raise ValueError("list_centroids query routing needs list_centroids.npy")
+        valid = ~np.isnan(state.list_centroids).any(axis=1)
+        cents = np.nan_to_num(state.list_centroids, nan=0.0).astype(np.float32, copy=False)
+        c_norm2 = np.where(valid, np.sum(cents * cents, axis=1), np.inf).astype(np.float32)
+        state.list_router = (cents, c_norm2)
+    return state.list_router
+
+
 def _route_queries(
     batch: np.ndarray,
     state: FitState,
@@ -2288,7 +2392,11 @@ def _route_queries(
     rank_probing = cfg.probe_allocation == "entropy_rank"
     per_rep_topm: list[np.ndarray] = []
     entropy_sum = np.zeros(batch.shape[0], dtype=np.float32)
-    if cfg.query_routing == "kmeans_centroids":
+    if cfg.query_routing == "list_centroids":
+        centroids, c_norm2 = _list_router_view(state)
+        d2 = _centroid_sq_dists(_geo_view(batch, metric), centroids, c_norm2)
+        per_rep_topm.append(_topk_sorted(-d2, m_cap))
+    elif cfg.query_routing == "kmeans_centroids":
         centroids, c_norm2 = _kmeans_router_view(state, metric)
         d2 = _centroid_sq_dists(_geo_view(batch, metric), centroids, c_norm2)
         per_rep_topm.append(_topk_sorted(-d2, m_cap))
@@ -2337,6 +2445,7 @@ def _full_index_lookups(
     stats: list[dict[str, object]] | None = None,
     kmeans_list_ids: np.ndarray | None = None,
     capacity_out: list[dict[str, object]] | None = None,
+    budget_points_override: int | None = None,
 ) -> tuple[list[tuple[np.ndarray, np.ndarray]], np.ndarray]:
     lookups: list[tuple[np.ndarray, np.ndarray]] = []
     point_to_buckets = np.empty((index_train.shape[0], cfg.repetitions), dtype=np.int32)
@@ -2345,7 +2454,10 @@ def _full_index_lookups(
     if cfg.assignment_strategy in REPLICATION_CONTROL_STRATEGIES and not control_lookup:
         raise ValueError(f"{cfg.assignment_strategy} needs max_assignments > 1")
     max_assignments = int(max(1, min(cfg.max_assignments, cfg.index_partitions)))
-    substituted = cfg.primary_assignment != "router_top1" or not cfg.copies_enabled
+    substituted = (
+        cfg.primary_assignment != "router_top1" or not cfg.copies_enabled
+        or cfg.argmax_primaries or cfg.copy_fraction is not None
+    )
     if cfg.primary_assignment not in ("router_top1", "capacity_capped", "kmeans"):
         raise ValueError(f"unknown primary_assignment {cfg.primary_assignment!r}")
     if substituted and cfg.repetitions != 1:
@@ -2360,7 +2472,7 @@ def _full_index_lookups(
             top, top1, top1_prob = _router_top_and_confidence_full(index_train, rep_weights, cfg, width)
             cap_info: dict[str, object] = {}
             if cfg.primary_assignment == "router_top1":
-                primary = top1
+                primary = top1  # the router's argmax, exactly what LRIVF+PQ serves
             elif cfg.primary_assignment == "kmeans":
                 if kmeans_list_ids is None:
                     raise ValueError("primary_assignment='kmeans' needs the k-means list ids")
@@ -2395,6 +2507,10 @@ def _full_index_lookups(
             point_to_buckets[:, rep] = primary
             confident = np.flatnonzero(top1_prob < float(cfg.assignment_threshold)).astype(np.int32)
             budget_points = int(confident.shape[0])
+            if budget_points_override is not None:
+                budget_points = int(budget_points_override)
+            if cfg.copy_fraction is not None:
+                budget_points = int(round(float(cfg.copy_fraction) * n))
             extra = max_assignments - 1
             geo_diag = {}
             if not cfg.copies_enabled or max_assignments <= 1 or cfg.assignment_strategy == "single":
@@ -2407,6 +2523,10 @@ def _full_index_lookups(
                     top[confident, :max_assignments], primary[confident], extra
                 ).reshape(-1)
                 budget = budget_points * extra
+            elif cfg.assignment_strategy == "geometric_spill_budget_matched" and budget_points <= 0:
+                extra_ids = np.empty(0, dtype=np.int32)
+                extra_lists = np.empty(0, dtype=np.int32)
+                budget = 0
             elif cfg.assignment_strategy == "geometric_spill_budget_matched":
                 spill_top = top[:, :max_assignments].copy()
                 spill_top[:, 0] = primary
@@ -2422,6 +2542,8 @@ def _full_index_lookups(
                 stats.append({
                     "rep": rep, "strategy": cfg.assignment_strategy, "points": int(n),
                     "primary_assignment": cfg.primary_assignment, "copies_enabled": bool(cfg.copies_enabled),
+                    "copy_fraction": cfg.copy_fraction, "budget_points": int(budget_points),
+                    "total_postings": int(n + extra_ids.shape[0]),
                     "copy_budget": int(budget), "extra_copies": int(extra_ids.shape[0]),
                     "replicated_points": int(np.unique(extra_ids).shape[0]),
                     "list_size_max": int(sizes.max()), "list_size_mean": float(sizes.mean()),
@@ -2493,6 +2615,8 @@ def _full_index_lookups(
                     "copy_budget": int(rep_ids.shape[0] - n), "extra_copies": int(rep_ids.shape[0] - n),
                     # Primaries and copies interleave per batch, so count the low-confidence points directly.
                     "replicated_points": low_conf_points if max_assignments > 1 else 0,
+                    "budget_points": low_conf_points if max_assignments > 1 else 0,
+                    "total_postings": int(rep_ids.shape[0]),
                     "list_size_max": int(sizes.max()), "list_size_mean": float(sizes.mean()),
                 })
         else:
@@ -2739,9 +2863,19 @@ class RouterFamily:
             f"queries={bundle.queries.shape[0]}, dim={bundle.router_train.shape[1]}"
         )
         source_cfg: dict[str, object] | None = None
-        if router_checkpoint_dir is None:
+        shared_init = bool(self.cfg.train_from_shared_init)
+        if shared_init and router_checkpoint_dir is None:
+            raise ValueError(f"{self.cfg.method} trains on the shared k-means/PQ state of a main LRIVF+PQ cell")
+        if router_checkpoint_dir is None or shared_init:
             init_t0 = time.perf_counter()
-            init_state = self._initial_assignments(bundle.router_train, data_root, bundle.router_neighbors)
+            if shared_init:
+                # Fresh router, k-means lists and PQ state of the main cell: no re-clustering.
+                _w, _a, ckpt_init, _timings, source_cfg = _load_router_checkpoint(router_checkpoint_dir, self.cfg)
+                self.cfg = _resolve_ablation_from_checkpoint(self.cfg, source_cfg)
+                init_state = _shared_kmeans_init(bundle.router_train, ckpt_init.ivf_centroids, self.cfg)
+                info(f"  - shared k-means init and PQ state from {Path(router_checkpoint_dir).resolve()}")
+            else:
+                init_state = self._initial_assignments(bundle.router_train, data_root, bundle.router_neighbors)
             initialization_seconds = time.perf_counter() - init_t0
             train_assignments = np.empty_like(init_state.assignments)
             weights: list[RouterWeights] = []
@@ -2776,14 +2910,29 @@ class RouterFamily:
         replication_stats: list[dict[str, object]] = []
         capacity_stats: list[dict[str, object]] = []
         kmeans_primary_ids = None
-        if self.cfg.primary_assignment == "kmeans":
+        budget_override = None
+        if shared_init:
+            ckpt_staging = Path(router_checkpoint_dir).expanduser().resolve() / "staging"
+            kmeans_primary_ids = np.load(ckpt_staging / "ivf_list_ids_index.npy").astype(np.int32, copy=False)
+            main_stats = json.loads((ckpt_staging / "replication_stats.json").read_text(encoding="utf-8"))
+            main_stats = main_stats[0] if isinstance(main_stats, list) else main_stats
+            budget_override = int(main_stats.get("budget_points", main_stats["replicated_points"]))
+        elif self.cfg.primary_assignment == "kmeans":
             if init_state.ivf_centroids is None:
                 raise ValueError("primary_assignment='kmeans' needs the k-means initialisation state")
             kmeans_primary_ids = _ivf_list_ids(bundle.index_train, init_state.ivf_centroids, self.cfg.metric)
         lookups, point_to_buckets = _full_index_lookups(
             bundle.index_train, weights, self.cfg, stats=replication_stats,
             kmeans_list_ids=kmeans_primary_ids, capacity_out=capacity_stats,
+            budget_points_override=budget_override,
         )
+        list_centroids = None
+        if self.cfg.query_routing == "list_centroids":
+            view = _geo_view(bundle.index_train, self.cfg.metric)
+            list_centroids, valid_lists = _list_centroids(view, point_to_buckets[:, 0], self.cfg.index_partitions)
+            list_centroids = list_centroids.astype(np.float32, copy=True)
+            list_centroids[~valid_lists] = np.nan
+            np.save(ensure_dir(exp_dir / "staging") / "list_centroids.npy", list_centroids)
         lookup_seconds = time.perf_counter() - t0
         if capacity_stats:
             write_json(ensure_dir(exp_dir / "staging") / "capacity_stats.json", capacity_stats[0])
@@ -2827,7 +2976,9 @@ class RouterFamily:
                     f"pq_m={self.cfg.pq_m}, pq_bits={self.cfg.pq_bits}, "
                     f"keep={self.cfg.adaptive_keep_min_fraction:.2f}-{self.cfg.adaptive_keep_max_fraction:.2f}"
                 )
-            if self.cfg.pq_enabled:
+            if self.cfg.pq_enabled and shared_init:
+                pq_codebooks, pq_codes, pq_engine, pq_dim_perm = _load_shared_pq(ckpt_staging, self.cfg)
+            elif self.cfg.pq_enabled:
                 pq_codebooks, pq_codes, pq_engine, pq_dim_perm = _build_pq_artifacts(
                     bundle.index_train,
                     centroids=init_state.ivf_centroids,
@@ -2899,7 +3050,7 @@ class RouterFamily:
             np.savez(ensure_dir(exp_dir / "staging") / "entropy_reference.npz", quantiles=entropy_reference)
         elif self.cfg.probe_allocation != "formula":
             raise ValueError(f"unknown probe_allocation {self.cfg.probe_allocation!r}")
-        if self.cfg.query_routing not in ("router", "kmeans_centroids"):
+        if self.cfg.query_routing not in ("router", "kmeans_centroids", "list_centroids"):
             raise ValueError(f"unknown query_routing {self.cfg.query_routing!r}")
         index_seconds = time.perf_counter() - index_build_t0
         artifact_t0 = time.perf_counter()
@@ -2935,8 +3086,12 @@ class RouterFamily:
                 }
             )
             centroids_path = checkpoint_dir / "staging" / "ivf_centroids.npy"
-            shared_components = ["router_weights", "training_assignments"]
-            if centroids_path.exists():
+            shared_components = (
+                ["ivf_centroids", "ivf_list_ids_index", "pq_codebooks", "pq_codes", "pq_dim_perm", "copy_budget"]
+                if shared_init
+                else ["router_weights", "training_assignments"]
+            )
+            if centroids_path.exists() and not shared_init:
                 shared_components.append("ivf_centroids")
             write_json(
                 exp_dir / "router_checkpoint_lineage.json",
@@ -3007,6 +3162,7 @@ class RouterFamily:
             planner_metadata=planner_metadata,
             geo_signal=geo_signal,
             entropy_reference=entropy_reference,
+            list_centroids=list_centroids,
         )
 
     def evaluate(
@@ -4011,6 +4167,13 @@ def _make_lrivfpq_pq_config(
     return replace(cfg, **overrides) if overrides else cfg
 
 
+_RECIPE = {
+    "primary_assignment": "kmeans",
+    "assignment_strategy": "geometric_spill_budget_matched",
+    "query_routing": "kmeans_centroids",
+}
+
+
 def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFamily:
     """Build a router from a named, decision-complete method variant.
 
@@ -4130,24 +4293,43 @@ def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFam
             },
             True,
         ),
-        "GEORECIPE+PQ": (
-            "GeoRecipe+PQ",
-            {
-                "primary_assignment": "kmeans",
-                "assignment_strategy": "geometric_spill_budget_matched",
-                "query_routing": "kmeans_centroids",
-            },
+        "GEORECIPE+PQ": ("GeoRecipe+PQ", dict(_RECIPE), True),
+        "GEORECIPE+PQ-C0": ("GeoRecipe+PQ-C0", {**_RECIPE, "copy_fraction": 0.0}, True),
+        "GEORECIPE+PQ-C10": ("GeoRecipe+PQ-C10", {**_RECIPE, "copy_fraction": 0.10}, True),
+        "GEORECIPE+PQ-C25": ("GeoRecipe+PQ-C25", {**_RECIPE, "copy_fraction": 0.25}, True),
+        "GEORECIPE+PQ-C50": ("GeoRecipe+PQ-C50", {**_RECIPE, "copy_fraction": 0.50}, True),
+        "GEORECIPE+PQ-NOCASCADE": ("GeoRecipe+PQ-NoCascade", dict(_RECIPE), True, False),
+        "FACTORIAL-KMEANSLISTS-MLP": (
+            "Factorial-KMeansLists-MLP",
+            {"primary_assignment": "kmeans", "assignment_strategy": "geometric_spill_budget_matched",
+             "reassign_interval": 0, "train_from_shared_init": True},
             True,
         ),
+        "FACTORIAL-LEARNEDLISTS-CENTROID": (
+            "Factorial-LearnedLists-Centroid",
+            {"argmax_primaries": True, "assignment_strategy": "geometric_spill_budget_matched",
+             "query_routing": "list_centroids"},
+            True,
+        ),
+        "FACTORIAL-LEARNEDLISTS-MLP": (
+            "Factorial-LearnedLists-MLP",
+            {"argmax_primaries": True, "assignment_strategy": "geometric_spill_budget_matched"},
+            True,
+        ),
+        "LRIVF+PQ-TAU050": ("LRIVF+PQ-Tau050", {"assignment_threshold": 0.5}, False),
+        "LRIVF+PQ-TAU090": ("LRIVF+PQ-Tau090", {"assignment_threshold": 0.9}, False),
+        "LRIVF+PQ-R2": ("LRIVF+PQ-R2", {"max_assignments": 2}, False),
+        "LRIVF+PQ-R4": ("LRIVF+PQ-R4", {"max_assignments": 4}, False),
     }
     if key in addon_variants:
-        method_name, overrides, fixed = addon_variants[key]
+        method_name, overrides, fixed, *rest = addon_variants[key]
+        prefilter = rest[0] if rest else True
         return RouterFamily(
             _make_lrivfpq_pq_config(
                 dataset=dataset,
                 method=method_name,
                 seed=seed,
-                prefilter=True,
+                prefilter=prefilter,
                 fixed_probe=fixed_by_dataset if fixed else None,
                 overrides=overrides,
             )

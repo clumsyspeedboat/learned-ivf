@@ -44,6 +44,18 @@ _CHECKPOINT_ABLATIONS = {
     "LRIVF+PQ-NoCopiesSameLists",
     "LRIVF+PQ-Repaired",
     "GeoRecipe+PQ",
+    "GeoRecipe+PQ-C0",
+    "GeoRecipe+PQ-C10",
+    "GeoRecipe+PQ-C25",
+    "GeoRecipe+PQ-C50",
+    "GeoRecipe+PQ-NoCascade",
+    "Factorial-KMeansLists-MLP",
+    "Factorial-LearnedLists-Centroid",
+    "Factorial-LearnedLists-MLP",
+    "LRIVF+PQ-Tau050",
+    "LRIVF+PQ-Tau090",
+    "LRIVF+PQ-R2",
+    "LRIVF+PQ-R4",
 }
 _SHARED_MADAPT_INDEX_MODES = {"LRIVF+PQ-CodesOnly"}
 _TRAINED_ROUTER_SOURCES = {
@@ -71,6 +83,12 @@ _PROPOSED_QUERY_SWEEP = tuple(
     }
     for schedule in PROPOSED_QUERY_SCHEDULES
 )
+# Geometric recipe, its decomposition and the partition x routing factorial: fixed probes, wider range.
+_RECIPE_FAMILY = {
+    "GeoRecipe+PQ", "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C10", "GeoRecipe+PQ-C25", "GeoRecipe+PQ-C50",
+    "GeoRecipe+PQ-NoCascade", "Factorial-KMeansLists-MLP", "Factorial-LearnedLists-Centroid",
+    "Factorial-LearnedLists-MLP",
+}
 _WIDE_QUERY_SWEEP = tuple(
     {
         "operating_point_id": schedule.operating_point_id,
@@ -86,6 +104,7 @@ _DECOMPOSITION_METHODS = {
     "LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-GeoEntropyProbe",
     "LRIVF+PQ-CappedLists", "LRIVF+PQ-RankProbe", "LRIVF+PQ-RankProbeA1",
     "LRIVF+PQ-NoCopiesSameLists", "LRIVF+PQ-Repaired", "GeoRecipe+PQ",
+    "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C10", "GeoRecipe+PQ-C25", "GeoRecipe+PQ-C50", "GeoRecipe+PQ-NoCascade", "Factorial-KMeansLists-MLP", "Factorial-LearnedLists-Centroid", "Factorial-LearnedLists-MLP", "LRIVF+PQ-Tau050", "LRIVF+PQ-Tau090", "LRIVF+PQ-R2", "LRIVF+PQ-R4",
 }
 _TRAINED_VARIANTS = {"LRIVF+PQ-SoftmaxCE", "LRIVF+PQ-Epochs60", "LRIVF+PQ-Hidden1024"}
 _QUERY_SWEEP_METHODS = {
@@ -97,7 +116,12 @@ _QUERY_SWEEP_METHODS = {
 def _query_operating_points(method_id: str) -> tuple[dict[str, object], ...]:
     if method_id in {"BLISS", "NeuralLSH"}:
         return _ROUTER_PROBE_SWEEP
-    if method_id in {"LRIVF+PQ-FixedProbe", "GeoRecipe+PQ"}:
+    if method_id in _RECIPE_FAMILY:
+        return tuple(
+            {"operating_point_id": f"probe-{p}", "probe_depth": p, "m_base": p, "m_max": p}
+            for p in FIXED_PROBE_SWEEP + (30, 50)
+        )
+    if method_id in {"LRIVF+PQ-FixedProbe"}:
         return tuple(
             {"operating_point_id": f"probe-{p}", "probe_depth": p, "m_base": p, "m_max": p}
             for p in FIXED_PROBE_SWEEP
