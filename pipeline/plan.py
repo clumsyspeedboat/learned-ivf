@@ -16,8 +16,17 @@ DECOMPOSITION = [
     "LRIVF+PQ-StandardCodes", "LRIVF+PQ-RandomReplicate", "LRIVF+PQ-LoadAwareReplicate",
     "LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-GeoEntropyProbe",
 ]
+# Checkpoint ablations of the add-on campaign: the two existing controls the new hypotheses compare
+# against, then the six serving controls.
+ADDON_DECOMPOSITION = [
+    "LRIVF+PQ-FixedProbe", "LRIVF+PQ-GeoSpillReplicate",
+    "LRIVF+PQ-CappedLists", "LRIVF+PQ-RankProbe", "LRIVF+PQ-RankProbeA1",
+    "LRIVF+PQ-NoCopiesSameLists", "LRIVF+PQ-Repaired", "GeoRecipe+PQ",
+]
 QPS_METHODS = ["HNSW", "IVF", "IVFPQ", "IVFPQ+R", "MRPT", "BLISS", "LRIVF", "LRIVF+PQ",
-               "LRIVF+PQ-GeoSpillReplicate"]
+               "LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-Repaired", "GeoRecipe+PQ"]
+# QPS cells of checkpoint ablations depend on the qps campaign's own LRIVF+PQ cell.
+QPS_CHECKPOINT_METHODS = ("LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-Repaired", "GeoRecipe+PQ")
 MAIN_PQ = "LRIVF+PQ"
 
 
@@ -26,6 +35,16 @@ def matrix(campaign: str) -> list[tuple[str, str, str, int]]:
     cells: list[tuple[str, str, str, int]] = []
     if campaign == "qps":
         return [("main", d, m, 0) for d in DATASETS for m in QPS_METHODS]
+    if campaign in ("addon", "addon-smoke"):
+        ds, seeds = (["glove10k"], [0]) if campaign == "addon-smoke" else (DATASETS, [0, 1, 2])
+        for d in ds:
+            for s in seeds:
+                cells.append(("main", d, MAIN_PQ, s))
+            cells.append(("main", d, "IVFPQ+R", 0))
+            for m in ADDON_DECOMPOSITION:
+                for s in seeds:
+                    cells.append(("decomposition", d, m, s))
+        return cells
     if campaign == "smoke":
         ds, seeds3, seeds1 = ["glove10k"], [0], [0]
         variants_small = ds
@@ -52,7 +71,7 @@ def matrix(campaign: str) -> list[tuple[str, str, str, int]]:
 def profile_of(method: str, campaign: str) -> str:
     if campaign == "qps":
         return "qps"
-    if method.startswith("LRIVF"):
+    if method.startswith("LRIVF") or method == "GeoRecipe+PQ":
         return "lrivf"
     if method in ("BLISS", "NeuralLSH", "LIRA"):
         return "learned"
@@ -60,7 +79,7 @@ def profile_of(method: str, campaign: str) -> str:
 
 
 def is_learned(method: str) -> bool:
-    return method.startswith("LRIVF") or method in ("BLISS", "NeuralLSH", "LIRA")
+    return method.startswith("LRIVF") or method in ("BLISS", "NeuralLSH", "LIRA", "GeoRecipe+PQ")
 
 
 def slug(method: str) -> str:
@@ -100,7 +119,7 @@ def build(campaign: str, runs_root: str):
             ps = f"{st}/prepare/{d}-{key}.done"
             prepares.setdefault(ps, (d, 0 if key == "full" else s))
             deps.append(ps)
-        if study == "decomposition" or (campaign == "qps" and m == "LRIVF+PQ-GeoSpillReplicate"):
+        if study == "decomposition" or (campaign == "qps" and m in QPS_CHECKPOINT_METHODS):
             deps.append(f"{st}/main/{d}/{slug(MAIN_PQ)}/seed{s}.done")
         rows.append((study, d, m, s, profile_of(m, campaign), stamp, deps))
     return base, st, rows, prepares
@@ -108,7 +127,7 @@ def build(campaign: str, runs_root: str):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--campaign", required=True, choices=["smoke", "paper", "qps"])
+    ap.add_argument("--campaign", required=True, choices=["smoke", "paper", "qps", "addon", "addon-smoke"])
     ap.add_argument("--runs-root", default="runs")
     ap.add_argument("--skip-failed", action="store_true")
     a = ap.parse_args()

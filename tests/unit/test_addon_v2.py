@@ -224,3 +224,42 @@ def test_new_ids_are_registered_checkpoint_ablations():
     wide = [p["operating_point_id"] for p in runner._query_operating_points("LRIVF+PQ-NoCopiesSameLists")]
     assert wide[-3:] == ["wide-1", "wide-2", "wide-3"]
     assert "wide-1" not in [p["operating_point_id"] for p in runner._query_operating_points("LRIVF+PQ")]
+
+
+@pytest.mark.parametrize("campaign,count", [("addon", 112), ("addon-smoke", 10), ("paper", 176), ("smoke", 21)])
+def test_plan_cell_counts(tmp_path, campaign, count):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[2]
+    subprocess.run(
+        [sys.executable, str(repo / "pipeline" / "plan.py"), "--campaign", campaign, "--runs-root", str(tmp_path)],
+        check=True, capture_output=True,
+    )
+    lines = (tmp_path / campaign / "plan" / "cells.tsv").read_text().splitlines()
+    assert len(lines) - 1 == count
+    if campaign.startswith("addon"):
+        rows = [line.split("\t") for line in lines[1:]]
+        for study, d, m, seed, _prof, _stamp, deps in rows:
+            if study == "decomposition":
+                assert f"/main/{d}/lrivf-pq/seed{seed}.done" in deps
+        assert all("GeoRecipe+PQ" != r[2] or r[4] == "lrivf" for r in rows)
+
+
+def test_qps_plan_gives_new_checkpoint_methods_their_own_lrivfpq_dependency(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[2]
+    subprocess.run(
+        [sys.executable, str(repo / "pipeline" / "plan.py"), "--campaign", "qps", "--runs-root", str(tmp_path)],
+        check=True, capture_output=True,
+    )
+    rows = [l.split("\t") for l in (tmp_path / "qps" / "plan" / "cells.tsv").read_text().splitlines()[1:]]
+    seen = {r[2] for r in rows}
+    assert {"LRIVF+PQ-Repaired", "GeoRecipe+PQ"} <= seen
+    for r in rows:
+        if r[2] in ("LRIVF+PQ-Repaired", "GeoRecipe+PQ", "LRIVF+PQ-GeoSpillReplicate"):
+            assert f"/qps/stamps/main/{r[1]}/lrivf-pq/seed0.done" in r[6]
