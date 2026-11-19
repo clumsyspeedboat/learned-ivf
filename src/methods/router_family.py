@@ -2107,52 +2107,96 @@ def _replication_control_copies(
     return cand_ids[keep], cand_lists[keep], budget
 
 
-def _capacity_assign_python(order: np.ndarray, cand: np.ndarray, cap: int, counts: np.ndarray) -> tuple[np.ndarray, int]:
+def _capacity_assign_python(order: np.ndarray, cand: np.ndarray, cap: int, counts: np.ndarray) -> np.ndarray:
+    """First pass: first candidate list below the cap; -1 when every candidate is full."""
     n, width = cand.shape
-    out = np.empty(n, dtype=np.int32)
-    overflow = 0
+    out = np.full(n, -1, dtype=np.int32)
     for t in range(order.shape[0]):
         i = order[t]
-        placed = False
         for j in range(width):
             lst = cand[i, j]
             if counts[lst] < cap:
                 out[i] = lst
                 counts[lst] += 1
-                placed = True
                 break
-        if not placed:
-            out[i] = cand[i, 0]
-            overflow += 1
-    return out, overflow
+    return out
+
+
+def _capacity_fallback_python(ranking: np.ndarray, cap: int, counts: np.ndarray, ranks: np.ndarray) -> np.ndarray:
+    """Second pass: highest-ranked list whose count is still below the cap (rows in visiting order)."""
+    m, width = ranking.shape
+    out = np.empty(m, dtype=np.int32)
+    for i in range(m):
+        out[i] = -1
+        for j in range(width):
+            lst = ranking[i, j]
+            if counts[lst] < cap:
+                out[i] = lst
+                counts[lst] += 1
+                ranks[i] = j
+                break
+    return out
 
 
 if _HAS_NUMBA:
     _capacity_assign_numba = njit(cache=True)(_capacity_assign_python)
+    _capacity_fallback_numba = njit(cache=True)(_capacity_fallback_python)
 else:  # pragma: no cover
     _capacity_assign_numba = None
+    _capacity_fallback_numba = None
 
 
 def _capacity_capped_primaries(
     cand: np.ndarray,
     top1_prob: np.ndarray,
     cap: int,
+    *,
+    partitions: int | None = None,
+    rank_fn=None,
+    fallback_batch: int = 1024,
 ) -> tuple[np.ndarray, dict[str, object]]:
-    """Capacity-capped primary list per vector.
+    """Exactly capacity-capped primary list per vector.
 
-    Vectors are visited in descending top-1 probability (stable, ties by vector id) and take the
-    first list in their candidate order whose count is below ``cap``. A vector whose candidates
-    are all full takes its top-1 list anyway and is counted as overflow.
+    Pass 1: vectors are visited in descending top-1 probability (stable, ties by vector id) and take
+    the first candidate list whose count is below ``cap``. Pass 2: vectors whose candidates are all
+    full are visited in the same order and take the highest-ranked list, over the router's full
+    ranking (``rank_fn(ids) -> (len(ids), B)`` list ids, best first), whose count is below ``cap``.
+    Needs ``cap * B >= N``, so every vector is placed.
     """
 
     n, width = cand.shape
-    partitions = int(cand.max()) + 1 if cand.size else 1
+    if partitions is None:
+        partitions = int(cand.max()) + 1 if cand.size else 1
+    if cap * partitions < n:
+        raise ValueError("capacity cap * lists must be at least the number of vectors")
     order = np.argsort(-top1_prob.astype(np.float64), kind="stable").astype(np.int64)
     counts = np.zeros(partitions, dtype=np.int64)
     cand32 = np.ascontiguousarray(cand, dtype=np.int32)
-    fn = _capacity_assign_numba if _capacity_assign_numba is not None else _capacity_assign_python
-    assign, overflow = fn(order, cand32, int(cap), counts)
-    return np.asarray(assign, dtype=np.int32), {"overflow_points": int(overflow), "placed_counts": counts}
+    first = _capacity_assign_numba if _capacity_assign_numba is not None else _capacity_assign_python
+    assign = np.asarray(first(order, cand32, int(cap), counts), dtype=np.int32)
+    pending = order[assign[order] < 0]
+    fallback_ranks = np.empty(0, dtype=np.int64)
+    if pending.shape[0]:
+        if rank_fn is None:
+            raise ValueError("vectors with only full candidates need rank_fn for the fallback pass")
+        second = _capacity_fallback_numba if _capacity_fallback_numba is not None else _capacity_fallback_python
+        ranks_all = []
+        for start in range(0, pending.shape[0], fallback_batch):
+            ids = pending[start : start + fallback_batch]
+            ranking = np.ascontiguousarray(rank_fn(ids), dtype=np.int32)
+            ranks = np.full(ids.shape[0], -1, dtype=np.int64)
+            placed = np.asarray(second(ranking, int(cap), counts, ranks), dtype=np.int32)
+            if np.any(placed < 0):
+                raise RuntimeError("capacity fallback found no list below the cap")
+            assign[ids] = placed
+            ranks_all.append(ranks)
+        fallback_ranks = np.concatenate(ranks_all)
+    return assign, {
+        "overflow_points": 0,
+        "fallback_points": int(pending.shape[0]),
+        "fallback_ranks": fallback_ranks,
+        "placed_counts": counts,
+    }
 
 
 def _router_top_and_confidence_full(
@@ -2323,14 +2367,25 @@ def _full_index_lookups(
                 primary = np.asarray(kmeans_list_ids, dtype=np.int32)
             else:
                 cap = int(np.ceil(float(cfg.capacity_factor) * n / partitions))
-                primary, capped = _capacity_capped_primaries(top[:, : min(int(cfg.capacity_candidates), partitions)], top1_prob, cap)
-                placed = capped.pop("placed_counts")
+                def _full_ranking(ids: np.ndarray, _w=rep_weights) -> np.ndarray:
+                    logits = _router_forward(index_train[ids], _w)
+                    return np.argsort(-logits, axis=1, kind="stable")
+
+                primary, capped = _capacity_capped_primaries(
+                    top[:, : min(int(cfg.capacity_candidates), partitions)], top1_prob, cap,
+                    partitions=partitions, rank_fn=_full_ranking,
+                )
+                capped.pop("placed_counts")
+                fb = capped.pop("fallback_ranks")
                 sizes_p = np.bincount(primary, minlength=partitions).astype(np.float64)
                 cap_info = {
                     "cap": cap,
-                    "max_list": int(placed.max()),
-                    "max_list_incl_overflow": int(sizes_p.max()),
+                    "max_list": int(sizes_p.max()),
                     "overflow_points": int(capped["overflow_points"]),
+                    "fallback_points": int(capped["fallback_points"]),
+                    "fallback_rank_mean": float(fb.mean()) if fb.size else 0.0,
+                    "fallback_rank_p95": float(np.percentile(fb, 95)) if fb.size else 0.0,
+                    "top1_kept_fraction": float(np.mean(primary == top1)),
                     "empty_lists": int(np.count_nonzero(sizes_p == 0)),
                     "sum_n2_over_n": float(np.sum(sizes_p * sizes_p) / n),
                     "points": int(n),
@@ -2734,7 +2789,7 @@ class RouterFamily:
             write_json(ensure_dir(exp_dir / "staging") / "capacity_stats.json", capacity_stats[0])
             info(
                 f"  - capacity-capped primaries: cap={capacity_stats[0]['cap']}, "
-                f"max list {capacity_stats[0]['max_list']}, overflow {capacity_stats[0]['overflow_points']}"
+                f"max list {capacity_stats[0]['max_list']}, fallback {capacity_stats[0]['fallback_points']}"
             )
         if replication_stats:
             # Outside the manifest's index-file list: provenance only, never counted as index bytes.

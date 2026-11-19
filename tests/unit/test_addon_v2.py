@@ -44,24 +44,46 @@ def _cfg(**kw) -> RouterConfig:
     return RouterConfig(**base)
 
 
+def _rank_fn_from(ranking_full):
+    return lambda ids: ranking_full[ids]
+
+
 def test_capacity_cap_toy_example():
     # 12 vectors, 3 lists, cap 4. Everyone prefers list 0, then 1, then 2.
     cand = np.tile(np.array([0, 1, 2], dtype=np.int32), (12, 1))
     prob = np.linspace(0.1, 0.9, 12).astype(np.float32)
-    assign, info = _capacity_capped_primaries(cand, prob, 4)
+    assign, info = _capacity_capped_primaries(cand, prob, 4, partitions=3)
     assert np.bincount(assign, minlength=3).max() <= 4
-    assert info["overflow_points"] == 0
+    assert info["overflow_points"] == 0 and info["fallback_points"] == 0
     # The four most confident vectors (ids 8..11) are visited first and get list 0.
     assert set(np.flatnonzero(assign == 0)) == {8, 9, 10, 11}
     assert set(np.flatnonzero(assign == 1)) == {4, 5, 6, 7}
-    # Two candidate lists only and cap 4: 8 fit, 4 overflow into their top-1 list.
-    assign2, info2 = _capacity_capped_primaries(cand[:, :2], prob, 4)
-    assert info2["overflow_points"] == 4
-    assert np.all(assign2[:4] == 0)
-    assert np.bincount(assign2, minlength=3)[1] == 4
     # Ties are broken by vector id.
-    tied, _ = _capacity_capped_primaries(cand, np.full(12, 0.5, np.float32), 4)
+    tied, _ = _capacity_capped_primaries(cand, np.full(12, 0.5, np.float32), 4, partitions=3)
     assert set(np.flatnonzero(tied == 0)) == {0, 1, 2, 3}
+
+
+def test_capacity_fallback_is_exact_and_follows_the_full_ranking():
+    # Only two candidate lists (0, 1) per vector, cap 4, three lists: 4 vectors have no free candidate.
+    cand = np.tile(np.array([0, 1], dtype=np.int32), (12, 1))
+    prob = np.linspace(0.1, 0.9, 12).astype(np.float32)
+    full = np.tile(np.array([0, 1, 2], dtype=np.int32), (12, 1))
+    full[:4] = [1, 2, 0]  # the four least confident vectors rank list 2 second, list 0 third
+    assign, info = _capacity_capped_primaries(cand, prob, 4, partitions=3, rank_fn=_rank_fn_from(full))
+    assert np.bincount(assign, minlength=3).max() <= 4 and info["overflow_points"] == 0
+    assert info["fallback_points"] == 4
+    # Lists 0 and 1 fill with ids 11..4; ids 0..3 fall back; list 1 is full, so the highest-ranked
+    # non-full list in their order [1, 2, 0] is list 2.
+    assert np.all(assign[:4] == 2)
+    assert sorted(info["fallback_ranks"].tolist()) == [1, 1, 1, 1]
+
+
+def test_capacity_without_pressure_equals_top1():
+    rng = np.random.default_rng(0)
+    cand = np.stack([rng.permutation(8)[:4] for _ in range(100)]).astype(np.int32)
+    prob = rng.random(100).astype(np.float32)
+    assign, info = _capacity_capped_primaries(cand, prob, 100, partitions=8)
+    assert np.array_equal(assign, cand[:, 0]) and info["fallback_points"] == 0
 
 
 def test_copy_targets_skip_the_primary():
@@ -185,7 +207,7 @@ def test_router_top1_lookup_matches_substituted_path_without_copies():
     )
     assert stats[0]["replicated_points"] == base_stats[0]["replicated_points"]
     assert stats[0]["extra_copies"] == base_stats[0]["extra_copies"]
-    assert cstats[0]["max_list"] <= cstats[0]["cap"]
+    assert cstats[0]["max_list"] <= cstats[0]["cap"] and cstats[0]["overflow_points"] == 0
     off, ids = capped[0]
     for lst in range(16):
         members = ids[off[lst]:off[lst + 1]]

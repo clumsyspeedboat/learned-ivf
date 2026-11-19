@@ -33,7 +33,7 @@ HYPS = [
 ]
 LIST_COLS = ["dataset", "seed", "n", "nlists", "kmeans_sum_n2_over_n", "lrivf_sum_n2_over_n",
              "capped_sum_n2_over_n", "lrivf_over_kmeans", "capped_over_kmeans", "cap", "max_list",
-             "max_list_incl_overflow", "overflow_points", "empty_lists"]
+             "overflow_points", "fallback_points", "top1_kept_fraction", "empty_lists"]
 
 
 def _sum_n2_over_n(ids: np.ndarray, nlists: int) -> float:
@@ -70,8 +70,9 @@ def list_rows(rows):
             "dataset": ds, "seed": s, "n": int(capped.shape[0]), "nlists": nlists,
             "kmeans_sum_n2_over_n": ek, "lrivf_sum_n2_over_n": el, "capped_sum_n2_over_n": ec,
             "lrivf_over_kmeans": el / ek, "capped_over_kmeans": ec / ek, "cap": cs["cap"],
-            "max_list": cs["max_list"], "max_list_incl_overflow": cs.get("max_list_incl_overflow", ""),
-            "overflow_points": cs["overflow_points"], "empty_lists": cs["empty_lists"],
+            "max_list": cs["max_list"], "overflow_points": cs["overflow_points"],
+            "fallback_points": cs["fallback_points"], "top1_kept_fraction": cs["top1_kept_fraction"],
+            "empty_lists": cs["empty_lists"],
         })
     return out
 
@@ -169,12 +170,12 @@ def checks(root: Path, rows, paper_root: Path):
         seen += 1
         try:
             cs = json.loads((d / "staging" / "capacity_stats.json").read_text())
-            if cs["max_list"] > cs["cap"] or cs["overflow_points"] > 0.005 * cs["points"]:
+            if cs["max_list"] > cs["cap"] or cs["overflow_points"] != 0:
                 bad.append(f"{ds}/seed{s}: max_list {cs['max_list']} cap {cs['cap']} overflow "
                            f"{cs['overflow_points']} of {cs['points']}")
         except Exception as exc:  # noqa: BLE001
             bad.append(f"{ds}/seed{s}: {exc}")
-    res.append(("A6 CappedLists max_list <= cap and overflow <= 0.5% of N", not bad and seen > 0, "; ".join(bad[:5])))
+    res.append(("A6 CappedLists max_list <= cap and overflow_points == 0", not bad and seen > 0, "; ".join(bad[:5])))
 
     # A7 work overlap
     work = defaultdict(list)
