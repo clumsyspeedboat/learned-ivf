@@ -9,7 +9,7 @@ export PATH := $(dir $(shell command -v $(PY))):$(PATH)
 # Code identity, frozen per make invocation: run_contract refuses to run if src/ changes mid-run.
 export LRIVF_RUNTIME_FINGERPRINT := $(shell PYTHONPATH=src $(PY) -c 'from pathlib import Path; from run_contract import runtime_source_manifest; print(runtime_source_manifest(Path(".").resolve())["fingerprint"])')
 unexport LRIVF_RUNTIME_ENVIRONMENT_FINGERPRINT
-.PHONY: help env deps data build test plan prepare dry-run run report addon-report status compare smoke qps all
+.PHONY: help env deps data build test plan prepare dry-run run report addon-report addon2-report status compare smoke qps all
 
 define BUILD_CMDS
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLRIVFPQ_NATIVE_ARCH=native -DPython_EXECUTABLE=$$(command -v $(PY)) -Dpybind11_DIR=$$($(PY) -m pybind11 --cmakedir)
@@ -47,6 +47,8 @@ report:    ## collect, test hypotheses, draw figures
 	PYTHONPATH=src:build/pydeps $(PY) report/run_all.py --campaign-root $(ROOT) --data-root $(DATA_ROOT)
 addon-report: ## collect and write the add-on hypotheses, list statistics and checks (PAPER_ROOT overrides the paper campaign)
 	PYTHONPATH=src:build/pydeps $(PY) report/collect.py --campaign-root $(ROOT) --data-root $(DATA_ROOT) && PYTHONPATH=src:build/pydeps $(PY) report/addon_report.py --campaign-root $(ROOT) --paper-root $(or $(PAPER_ROOT),$(RUNS_ROOT)/paper)
+addon2-report: ## add-on 2 report and checks (ADDON_ROOT / PAPER_ROOT override the reference campaigns)
+	PYTHONPATH=src:build/pydeps $(PY) report/collect.py --campaign-root $(ROOT) --data-root $(DATA_ROOT) && PYTHONPATH=src:build/pydeps $(PY) report/addon2_report.py --campaign-root $(ROOT) --addon-root $(or $(ADDON_ROOT),$(RUNS_ROOT)/addon) --paper-root $(or $(PAPER_ROOT),$(RUNS_ROOT)/paper)
 status:    ## done/failed/pending per method
 	@$(PY) pipeline/status.py --campaign-root $(ROOT)
 compare:   ## needs REF=<file>: compare with an earlier campaign
