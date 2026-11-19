@@ -14,7 +14,7 @@ from method_registry import METHODS  # noqa: E402
 ROW_COLS = ["study", "dataset", "method_id", "display_name", "seed", "operating_point_id", "recall_at_1",
             "recall_at_10", "recall_at_100", "avg_computations", "work_scoring_equivalent", "work_postings", "work_reported",
             "avg_probe_count", "qps_batch_1",
-            "qps_batch_256", "total_serving_payload_mb", "build_total_s", "router_train_s",
+            "qps_batch_256", "total_serving_payload_mb", "build_total_s", "build_own_s", "router_train_s",
             # build-time breakdown: geometric methods report build_train_s (k-means / PQ / tree training)
             # and build_add_s; learned ones report initialization_s, router_train_s, index_build_compute_s
             "build_train_s", "build_add_s", "initialization_s", "index_build_compute_s",
@@ -105,6 +105,11 @@ def main() -> None:
             if row["reused_router_checkpoint"] == "" and tm.exists():
                 row["reused_router_checkpoint"] = json.loads(tm.read_text(encoding="utf-8")).get(
                     "reused_router_checkpoint", "")
+            # Own build time: a reused router checkpoint's training is not this cell's cost.
+            reused = str(row["reused_router_checkpoint"]).strip().lower() in ("true", "1")
+            row["build_own_s"] = r.get("build_wall_s", "") if reused else row["build_total_s"]
+            if reused and row["build_own_s"] == "" and tm.exists():
+                row["build_own_s"] = json.loads(tm.read_text(encoding="utf-8")).get("build_wall_s", "")
             rows.append(row)
         rs = exp / "staging" / "replication_stats.json"
         if rs.exists():

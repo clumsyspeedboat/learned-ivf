@@ -23,6 +23,8 @@ if ! flock -n 9; then
   exit 0
 fi
 rm -f "$stamp.failed"
+# Never delete logs: keep the previous log of a re-run or re-stamped cell.
+if [[ -s "$log" ]]; then mv "$log" "$log.prev.$(date +%s)"; fi
 limit=()
 [[ "$method" == "NeuralLSH" ]] && limit=(timeout --signal=TERM --kill-after=5m "${NEURALLSH_TIMEOUT_H}h")
 start=$(date +%s)

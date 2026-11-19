@@ -203,3 +203,10 @@ reported values across the two groups favours the cascade; scoring-equivalent wo
    Z2 k-means lists beat learned lists under MLP routing (SUPPORTED on >= 3 of 4);
    Z3 MLP routing vs centroid routing on k-means lists: no directional prediction (two-sided);
    Z4 MLP routing beats centroid routing on learned lists (SUPPORTED on >= 3 of 4).
+
+## Build time column `build_own_s`
+
+`rows.csv` has `build_own_s`: `build_wall_s` when the cell reused another cell's router checkpoint
+(`reused_router_checkpoint` true), otherwise `build_total_s`. Reused checkpoints carry the original router's
+training time inside `build_total_s`, which is not the reusing cell's own cost. Reports and figures that show
+build time use `build_own_s`.
