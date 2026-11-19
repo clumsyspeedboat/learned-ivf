@@ -36,10 +36,19 @@ HYPS = [
 ]
 
 
-def build_curves(rows):
+METRIC_COL = {"scoring_equivalent": "work_scoring_equivalent", "postings": "work_postings",
+              "reported": "work_reported"}
+METRIC_SUFFIX = {"scoring_equivalent": "", "postings": "_postings", "reported": "_reported"}
+METRIC_LABEL = {"scoring_equivalent": "scoring-equivalent work per query",
+                "postings": "candidates in the probed postings per query",
+                "reported": "reported work (avg_computations) per query"}
+MISSING = "n/a (metric missing)"
+
+
+def build_curves(rows, work_col="work_scoring_equivalent"):
     pts = defaultdict(list)
     for r in rows:
-        w, rec = num(r["avg_computations"]), num(r["recall_at_10"])
+        w, rec = num(r.get(work_col)), num(r["recall_at_10"])
         if w is not None and rec is not None:
             pts[(r["dataset"], r["method_id"], int(r["seed"]))].append((w, rec))
     return {k: cv.make_curve(v) for k, v in pts.items()}
@@ -176,18 +185,25 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--campaign-root", required=True)
     ap.add_argument("--data-root")
+    ap.add_argument("--work-metric", choices=sorted(METRIC_COL), default="scoring_equivalent")
     a = ap.parse_args()
     root = Path(a.campaign_root)
     out = root / "exports"
     rows = load_rows(out / "rows.csv")
-    curves = build_curves(rows)
-    md, csv_rows = ["# Hypotheses\n"], []
+    sfx = METRIC_SUFFIX[a.work_metric]
+    curves = build_curves(rows, METRIC_COL[a.work_metric])
+    present = {(r["dataset"], r["method_id"]) for r in rows}
+    md, csv_rows = [f"# Hypotheses (work = {METRIC_LABEL[a.work_metric]})\n"], []
     for hid, claim, A, B in HYPS:
         md.append(f"\n## {hid}: {claim}\n\nA = {A}, B = {B}\n")
         md.append("| dataset | seeds | dR mean [min, max] | WR@0.90 | WR@0.95 | verdict |\n|---|---|---|---|---|---|")
         for ds in DATASETS:
             pr = pairs(curves, ds, A, B)
             if not pr:
+                if (ds, A) in present and (ds, B) in present:
+                    md.append(f"| {LABEL[ds]} | - | {MISSING} | {MISSING} | {MISSING} | {MISSING} |")
+                    csv_rows.append({"hypothesis": hid, "A": A, "B": B, "dataset": ds, "seeds": "",
+                                     "dR": MISSING, "WR_0.90": MISSING, "WR_0.95": MISSING, "verdict": MISSING})
                 continue
             d = [cv.matched_work_delta(ca, cb) for _, ca, cb in pr]
             w90 = [cv.work_ratio_at_recall(ca, cb, 0.90) for _, ca, cb in pr]
@@ -203,12 +219,15 @@ def main() -> None:
         md.append(f"| {LABEL[ds]} | {','.join(map(str, seeds))} | {', '.join(f'{x:.2f}' for x in vals)} | {v} |")
         csv_rows.append({"hypothesis": "H2", "A": "E_primary", "B": "E_kmeans", "dataset": ds,
                          "seeds": ",".join(map(str, seeds)), "dR": "", "WR_0.90": "", "WR_0.95": "", "verdict": v})
-    (out / "hypotheses.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    (out / f"hypotheses{sfx}.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     cols = ["hypothesis", "A", "B", "dataset", "seeds", "dR", "WR_0.90", "WR_0.95", "verdict"]
-    with open(out / "hypotheses.csv", "w", newline="", encoding="utf-8") as fh:
+    with open(out / f"hypotheses{sfx}.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=cols)
         w.writeheader()
         w.writerows(csv_rows)
+    if a.work_metric != "scoring_equivalent":
+        print(f"[hypotheses] wrote {out / f'hypotheses{sfx}.md'}")
+        return
     res = checks(root, rows)
     lines = ["# Checks\n"]
     for name, ok, detail in res:

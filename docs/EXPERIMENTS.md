@@ -179,3 +179,16 @@ QPS is reported as a ratio only, never checked: the runs used different thread c
 concurrency. Exact equality is not expected anywhere. Router training (multi-threaded
 TensorFlow) and HNSW construction are not bit-reproducible, so the tolerances are the
 acceptance test.
+
+## Work metrics (revised)
+
+Every row of `rows.csv` carries three work metrics. `work_scoring_equivalent` is the analytic
+`distance_scoring_equivalent_work` where the method reports it; for methods that score exact distances only
+(HNSW, IVF, MRPT, BLISS, LIRA, NeuralLSH, LRIVF) it equals `avg_computations`; otherwise it is left empty.
+`work_postings` is `candidates_before_prefilter` when present, else `avg_computations`. `work_reported` is
+`avg_computations`, the value used so far. Hypothesis verdicts, curves and figures use scoring-equivalent work
+as the primary metric; `hypotheses_postings.md` and `hypotheses_reported.md` give the same tests on the other two,
+and a comparison where either side lacks the chosen metric prints `n/a (metric missing)` instead of falling back.
+The reason is that for cascade methods `avg_computations` counts only the candidates that survive the prefix
+filter and omits the prefix scan, while exact and IVF-PQ+R methods count every candidate, so comparing the
+reported values across the two groups favours the cascade; scoring-equivalent work puts both on one scale.

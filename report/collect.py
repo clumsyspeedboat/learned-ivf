@@ -12,7 +12,8 @@ sys.path.insert(0, str(REPO / "src"))
 from method_registry import METHODS  # noqa: E402
 
 ROW_COLS = ["study", "dataset", "method_id", "display_name", "seed", "operating_point_id", "recall_at_1",
-            "recall_at_10", "recall_at_100", "avg_computations", "avg_probe_count", "qps_batch_1",
+            "recall_at_10", "recall_at_100", "avg_computations", "work_scoring_equivalent", "work_postings", "work_reported",
+            "avg_probe_count", "qps_batch_1",
             "qps_batch_256", "total_serving_payload_mb", "build_total_s", "router_train_s",
             # build-time breakdown: geometric methods report build_train_s (k-means / PQ / tree training)
             # and build_add_s; learned ones report initialization_s, router_train_s, index_build_compute_s
@@ -24,6 +25,28 @@ ROW_COLS = ["study", "dataset", "method_id", "display_name", "seed", "operating_
             "reused_router_checkpoint", "experiment_dir"]
 REP_COLS = ["study", "dataset", "method_id", "seed", "extra_copies", "copy_budget", "list_size_max",
             "jaccard_with_router_confidence", "geo_tau", "experiment_dir"]
+
+
+# Methods that score exact distances only (no PQ stage): their avg_computations is already scoring work.
+EXACT_ONLY = {"HNSW", "IVF", "MRPT", "BLISS", "LIRA", "NeuralLSH", "LRIVF"}
+
+
+def work_columns(method_id: str, r: dict) -> dict:
+    """The three work metrics of one result row (empty string = not available)."""
+    def present(key):
+        v = r.get(key)
+        return v if v is not None and v != "" else None
+
+    ac = present("avg_computations")
+    se = present("distance_scoring_equivalent_work")
+    if se is None and method_id in EXACT_ONLY:
+        se = ac
+    pf = present("candidates_before_prefilter")
+    return {
+        "work_scoring_equivalent": "" if se is None else se,
+        "work_postings": "" if (pf if pf is not None else ac) is None else (pf if pf is not None else ac),
+        "work_reported": "" if ac is None else ac,
+    }
 
 
 def stamps(root: Path):
@@ -70,6 +93,7 @@ def main() -> None:
         for r in data if isinstance(data, list) else [data]:
             mid = st["method_id"]
             row = {c: r.get(c, "") for c in ROW_COLS}
+            row.update(work_columns(mid, r))
             row.update(study=st["study"], dataset=st["dataset"], method_id=mid,
                        display_name=METHODS[mid].display_name, seed=st["seed"],
                        experiment_dir=str(exp))

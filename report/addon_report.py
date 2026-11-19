@@ -14,7 +14,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import curves as cv  # noqa: E402
 from collect import load_rows, num  # noqa: E402
-from hypotheses import DATASETS, LABEL, build_curves, fmt, fmtw, pairs  # noqa: E402
+from hypotheses import (DATASETS, LABEL, METRIC_COL, METRIC_LABEL, METRIC_SUFFIX, MISSING,  # noqa: E402
+                        build_curves, fmt, fmtw, pairs)
 
 PQ = "LRIVF+PQ"
 FIXED, RANK, RANK1 = "LRIVF+PQ-FixedProbe", "LRIVF+PQ-RankProbe", "LRIVF+PQ-RankProbeA1"
@@ -226,22 +227,22 @@ def checks(root: Path, rows, paper_root: Path):
     return res
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--campaign-root", required=True)
-    ap.add_argument("--paper-root", required=True)
-    a = ap.parse_args()
-    root, paper_root = Path(a.campaign_root), Path(a.paper_root)
-    out = root / "exports"
-    rows = load_rows(out / "rows.csv")
-    curves = build_curves(rows)
-    md, csv_rows = ["# Add-on hypotheses\n"], []
-    for hid, A, B, question in HYPS:
+def hypothesis_pass(out: Path, rows, metric: str, hyps=None, prefix: str = "addon_hypotheses") -> None:
+    hyps = HYPS if hyps is None else hyps
+    sfx = METRIC_SUFFIX[metric]
+    curves = build_curves(rows, METRIC_COL[metric])
+    present = {(r["dataset"], r["method_id"]) for r in rows}
+    md, csv_rows = [f"# Add-on hypotheses (work = {METRIC_LABEL[metric]})\n"], []
+    for hid, A, B, question in hyps:
         md.append(f"\n## {hid}: {question}\n\nA = {A}, B = {B}\n")
         md.append("| dataset | seeds | dR mean [min, max] | WR@0.90 | WR@0.95 | verdict |\n|---|---|---|---|---|---|")
         for ds in DATASETS:
             pr = pairs(curves, ds, A, B)
             if not pr:
+                if (ds, A) in present and (ds, B) in present:
+                    md.append(f"| {LABEL[ds]} | - | {MISSING} | {MISSING} | {MISSING} | {MISSING} |")
+                    csv_rows.append({"hypothesis": hid, "A": A, "B": B, "dataset": ds, "seeds": "", "dR": MISSING,
+                                     "WR_0.90": MISSING, "WR_0.95": MISSING, "verdict": MISSING})
                 continue
             d = [cv.matched_work_delta(ca, cb) for _, ca, cb in pr]
             w90 = [cv.work_ratio_at_recall(ca, cb, 0.90) for _, ca, cb in pr]
@@ -251,12 +252,27 @@ def main() -> int:
             md.append(f"| {LABEL[ds]} | {seeds} | {fmt(d)} | {fmtw(w90)} | {fmtw(w95)} | {v} |")
             csv_rows.append({"hypothesis": hid, "A": A, "B": B, "dataset": ds, "seeds": seeds, "dR": fmt(d),
                              "WR_0.90": fmtw(w90), "WR_0.95": fmtw(w95), "verdict": v})
-    (out / "addon_hypotheses.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    (out / f"{prefix}{sfx}.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     cols = ["hypothesis", "A", "B", "dataset", "seeds", "dR", "WR_0.90", "WR_0.95", "verdict"]
-    with open(out / "addon_hypotheses.csv", "w", newline="", encoding="utf-8") as fh:
+    with open(out / f"{prefix}{sfx}.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=cols)
         w.writeheader()
         w.writerows(csv_rows)
+    print(f"[addon_report] wrote {out / f'{prefix}{sfx}.md'}")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--campaign-root", required=True)
+    ap.add_argument("--paper-root", required=True)
+    ap.add_argument("--work-metric", choices=sorted(METRIC_COL), default=None,
+                    help="write only this metric's hypotheses (default: all three, scoring_equivalent is primary)")
+    a = ap.parse_args()
+    root, paper_root = Path(a.campaign_root), Path(a.paper_root)
+    out = root / "exports"
+    rows = load_rows(out / "rows.csv")
+    for metric in ([a.work_metric] if a.work_metric else ["scoring_equivalent", "postings", "reported"]):
+        hypothesis_pass(out, rows, metric)
     with open(out / "addon_lists.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=LIST_COLS)
         w.writeheader()
@@ -266,7 +282,7 @@ def main() -> int:
     for name, ok, detail in res:
         lines.append(f"- {'PASS' if ok else 'FAIL'}: {name}" + (f" -- {detail}" if detail and not ok else ""))
     (out / "addon_checks.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    for n in ("addon_hypotheses.md", "addon_hypotheses.csv", "addon_checks.md", "addon_lists.csv"):
+    for n in ("addon_checks.md", "addon_lists.csv"):
         print(f"[addon_report] wrote {out / n}")
     failed = [n for n, ok, _ in res if not ok]
     if failed:

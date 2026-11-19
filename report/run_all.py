@@ -14,11 +14,15 @@ def main() -> None:
     ap.add_argument("--campaign-root", required=True)
     ap.add_argument("--data-root", required=True)
     a = ap.parse_args()
-    for script in ("collect", "list_balance", "inverse_ratio", "hypotheses", "figures"):
+    runs = [("collect", []), ("list_balance", []), ("inverse_ratio", []),
+            ("hypotheses", ["--work-metric", "scoring_equivalent"]),
+            ("hypotheses", ["--work-metric", "postings"]), ("hypotheses", ["--work-metric", "reported"]),
+            ("figures", [])]
+    for script, extra in runs:
         rc = subprocess.call([sys.executable, str(HERE / f"{script}.py"), "--campaign-root", a.campaign_root,
-                              "--data-root", a.data_root])
+                              "--data-root", a.data_root, *extra])
         if rc != 0:
-            print(f"[run_all] {script} exited {rc}")
+            print(f"[run_all] {script} {' '.join(extra)} exited {rc}")
     checks = Path(a.campaign_root) / "exports" / "checks.md"
     if not checks.exists() or "FAIL" in checks.read_text():
         print("[run_all] checks FAILED")

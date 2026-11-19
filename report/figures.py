@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import curves as cv  # noqa: E402
 from collect import load_rows, num  # noqa: E402
-from hypotheses import LABEL, PQ, build_curves, pairs  # noqa: E402
+from hypotheses import LABEL, METRIC_COL, METRIC_LABEL, PQ, build_curves, pairs  # noqa: E402
 from method_registry import METHODS  # noqa: E402
 
 ORDER = ["glove", "sift", "gist", "deep1m", "glove10k"]
@@ -98,12 +98,14 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--campaign-root", required=True)
     ap.add_argument("--data-root")
+    ap.add_argument("--work-metric", choices=sorted(METRIC_COL), default="scoring_equivalent")
     a = ap.parse_args()
+    wcol, wlabel = METRIC_COL[a.work_metric], METRIC_LABEL[a.work_metric]
     root = Path(a.campaign_root)
     out = root / "exports"
     rows = load_rows(out / "rows.csv")
     written: list[Path] = []
-    fig_methods(rows, out, "F1_recall_vs_work", MAIN, "avg_computations", "vectors scanned per query", written)
+    fig_methods(rows, out, "F1_recall_vs_work", MAIN, wcol, wlabel, written)
     qps_rows_path = root.parent / "qps" / "exports" / "rows.csv"
     if qps_rows_path.exists():
         qrows, note = load_rows(qps_rows_path), None
@@ -111,11 +113,11 @@ def main() -> None:
         qrows, note = rows, "measured with concurrent cells"
     fig_methods(qrows, out, "F2_recall_vs_qps256", MAIN, "qps_batch_256", "QPS (batch 256)", written, note)
     fig_methods(qrows, out, "F3_recall_vs_qps1", MAIN, "qps_batch_1", "QPS (batch 1)", written, note)
-    fig_methods(rows, out, "F4_copy_rules", COPY, "avg_computations", "vectors scanned per query", written)
-    fig_methods(rows, out, "F5_probe_signal", PROBE, "avg_computations", "vectors scanned per query", written)
-    fig_methods(rows, out, "F6_loss_and_sensitivity", LOSS, "avg_computations", "vectors scanned per query", written)
+    fig_methods(rows, out, "F4_copy_rules", COPY, wcol, wlabel, written)
+    fig_methods(rows, out, "F5_probe_signal", PROBE, wcol, wlabel, written)
+    fig_methods(rows, out, "F6_loss_and_sensitivity", LOSS, wcol, wlabel, written)
     # F7: WR@0.90 of each w/o variant vs LRIVF+PQ
-    curves = build_curves(rows)
+    curves = build_curves(rows, wcol)
     dss = datasets_in(rows)
     wo = ["LRIVF+PQ-NoMultiAssign", "LRIVF+PQ-NoCascade", "LRIVF+PQ-FixedProbe", "LRIVF+PQ-StandardCodes"]
     fig, axes = facets(dss)
