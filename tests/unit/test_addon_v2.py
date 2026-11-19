@@ -248,7 +248,8 @@ def test_new_ids_are_registered_checkpoint_ablations():
     assert "wide-1" not in [p["operating_point_id"] for p in runner._query_operating_points("LRIVF+PQ")]
 
 
-@pytest.mark.parametrize("campaign,count", [("addon", 112), ("addon-smoke", 10), ("paper", 176), ("smoke", 21)])
+@pytest.mark.parametrize("campaign,count", [("addon", 112), ("addon-smoke", 10), ("paper", 176), ("smoke", 21), ("addon2", 134),
+                                            ("addon2-smoke", 19), ("qps", 60)])
 def test_plan_cell_counts(tmp_path, campaign, count):
     import subprocess
     import sys
@@ -285,3 +286,26 @@ def test_qps_plan_gives_new_checkpoint_methods_their_own_lrivfpq_dependency(tmp_
     for r in rows:
         if r[2] in ("LRIVF+PQ-Repaired", "GeoRecipe+PQ", "LRIVF+PQ-GeoSpillReplicate"):
             assert f"/qps/stamps/main/{r[1]}/lrivf-pq/seed0.done" in r[6]
+
+
+def test_addon2_plan_composition_and_dependencies(tmp_path):
+    import subprocess
+    import sys
+    from collections import Counter
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[2]
+    subprocess.run([sys.executable, str(repo / "pipeline" / "plan.py"), "--campaign", "addon2",
+                    "--runs-root", str(tmp_path)], check=True, capture_output=True)
+    rows = [l.split("\t") for l in (tmp_path / "addon2" / "plan" / "cells.tsv").read_text().splitlines()[1:]]
+    by_method = Counter(r[2] for r in rows)
+    assert by_method["LRIVF+PQ"] == 10 and by_method["IVFPQFS+R"] == 4 and by_method["GeoRecipe+PQ-C25"] == 10
+    assert by_method["Factorial-KMeansLists-MLP"] == 10 and by_method["LRIVF+PQ-NoCascade"] == 10
+    assert sum(v for k, v in by_method.items() if k.startswith("LRIVF+PQ-") and k[9] in "TR" and k != "LRIVF+PQ-NoCascade") == 8
+    for study, d, m, seed, prof, stamp, deps in rows:
+        if study == "decomposition":
+            assert f"/main/{d}/lrivf-pq/seed{seed}.done" in deps
+        if m.startswith(("GeoRecipe", "Factorial-")):
+            assert prof == "lrivf"
+    mk = (tmp_path / "addon2" / "plan" / "cells.mk").read_text()
+    assert mk.count(" dense\n") == 16

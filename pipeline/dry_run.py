@@ -13,9 +13,11 @@ REPO = Path(__file__).resolve().parents[1]
 EXPECTED = {
     "smoke": {"main": 10, "decomposition": 8, "variants": 3},
     "paper": {"main": 64, "decomposition": 96, "variants": 16},
-    "qps": {"main": 44},
+    "qps": {"main": 60},
     "addon": {"main": 16, "decomposition": 96},
     "addon-smoke": {"main": 2, "decomposition": 8},
+    "addon2": {"main": 26, "decomposition": 108},
+    "addon2-smoke": {"main": 5, "decomposition": 14},
 }
 fails = 0
 
@@ -101,7 +103,7 @@ def main() -> None:
     # 7
     root.mkdir(parents=True, exist_ok=True)
     free_gb = shutil.disk_usage(root).free / 1e9
-    need = {"paper": 500, "smoke": 20, "qps": 20, "addon": 300, "addon-smoke": 20}[campaign]
+    need = {"paper": 500, "smoke": 20, "qps": 20, "addon": 300, "addon-smoke": 20, "addon2": 400, "addon2-smoke": 20}[campaign]
     print(f"[dry-run] {'OK' if free_gb >= need else 'WARN'}: free disk {free_gb:.0f} GB (want {need})")
     # 8
     done = sum(Path(r[5]).exists() for r in rows)

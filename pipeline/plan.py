@@ -24,10 +24,25 @@ ADDON_DECOMPOSITION = [
     "LRIVF+PQ-NoCopiesSameLists", "LRIVF+PQ-Repaired", "GeoRecipe+PQ",
 ]
 QPS_METHODS = ["HNSW", "IVF", "IVFPQ", "IVFPQ+R", "MRPT", "BLISS", "LRIVF", "LRIVF+PQ",
-               "LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-Repaired", "GeoRecipe+PQ"]
+               "LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-Repaired", "GeoRecipe+PQ",
+               "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C25", "IVFPQFS+R", "Factorial-KMeansLists-MLP"]
 # QPS cells of checkpoint ablations depend on the qps campaign's own LRIVF+PQ cell.
-QPS_CHECKPOINT_METHODS = ("LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-Repaired", "GeoRecipe+PQ")
+QPS_CHECKPOINT_METHODS = ("LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-Repaired", "GeoRecipe+PQ",
+                          "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C25", "Factorial-KMeansLists-MLP")
+
+# addon2: partition x routing factorial, recipe decomposition, tuned baselines, constant sensitivity.
+ADDON2_CLASSICAL = ["IVF", "IVFPQ+R", "HNSW", "IVFPQFS+R"]  # dense sweeps, seed 0
+ADDON2_RECIPE = ["GeoRecipe+PQ", "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C10", "GeoRecipe+PQ-C25", "GeoRecipe+PQ-C50",
+                 "GeoRecipe+PQ-NoCascade"]
+ADDON2_FACTORIAL = ["Factorial-KMeansLists-MLP", "Factorial-LearnedLists-Centroid", "Factorial-LearnedLists-MLP"]
+ADDON2_SENSITIVITY = ["LRIVF+PQ-Tau050", "LRIVF+PQ-Tau090", "LRIVF+PQ-R2", "LRIVF+PQ-R4"]
 MAIN_PQ = "LRIVF+PQ"
+LEARNED_PREFIXES = ("LRIVF", "GeoRecipe", "Factorial-")
+
+
+def sweep_set_of(campaign: str, method: str) -> str:
+    """Classical methods of the addon2 campaigns run the dense sweeps."""
+    return "dense" if campaign.startswith("addon2") and method in ADDON2_CLASSICAL else "default"
 
 
 def matrix(campaign: str) -> list[tuple[str, str, str, int]]:
@@ -35,6 +50,21 @@ def matrix(campaign: str) -> list[tuple[str, str, str, int]]:
     cells: list[tuple[str, str, str, int]] = []
     if campaign == "qps":
         return [("main", d, m, 0) for d in DATASETS for m in QPS_METHODS]
+    if campaign in ("addon2", "addon2-smoke"):
+        smoke = campaign == "addon2-smoke"
+        seeds_of = {"glove10k": [0]} if smoke else {"glove": [0, 1, 2], "sift": [0, 1, 2], "gist": [0, 1, 2], "deep1m": [0]}
+        for d, seeds in seeds_of.items():
+            for s in seeds:
+                cells.append(("main", d, MAIN_PQ, s))
+            for m in ADDON2_CLASSICAL:
+                cells.append(("main", d, m, 0))
+            for m in ADDON2_RECIPE + ADDON2_FACTORIAL + ["LRIVF+PQ-NoCascade"]:
+                for s in seeds:
+                    cells.append(("decomposition", d, m, s))
+            if smoke or d in ("glove", "sift"):
+                for m in ADDON2_SENSITIVITY:
+                    cells.append(("decomposition", d, m, 0))
+        return cells
     if campaign in ("addon", "addon-smoke"):
         ds, seeds = (["glove10k"], [0]) if campaign == "addon-smoke" else (DATASETS, [0, 1, 2])
         for d in ds:
@@ -71,7 +101,7 @@ def matrix(campaign: str) -> list[tuple[str, str, str, int]]:
 def profile_of(method: str, campaign: str) -> str:
     if campaign == "qps":
         return "qps"
-    if method.startswith("LRIVF") or method == "GeoRecipe+PQ":
+    if method.startswith(LEARNED_PREFIXES):
         return "lrivf"
     if method in ("BLISS", "NeuralLSH", "LIRA"):
         return "learned"
@@ -79,7 +109,7 @@ def profile_of(method: str, campaign: str) -> str:
 
 
 def is_learned(method: str) -> bool:
-    return method.startswith("LRIVF") or method in ("BLISS", "NeuralLSH", "LIRA", "GeoRecipe+PQ")
+    return method.startswith(LEARNED_PREFIXES) or method in ("BLISS", "NeuralLSH", "LIRA")
 
 
 def slug(method: str) -> str:
@@ -127,7 +157,7 @@ def build(campaign: str, runs_root: str):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--campaign", required=True, choices=["smoke", "paper", "qps", "addon", "addon-smoke"])
+    ap.add_argument("--campaign", required=True, choices=["smoke", "paper", "qps", "addon", "addon-smoke", "addon2", "addon2-smoke"])
     ap.add_argument("--runs-root", default="runs")
     ap.add_argument("--skip-failed", action="store_true")
     a = ap.parse_args()
@@ -152,7 +182,8 @@ def main() -> None:
         )
     for study, d, m, s, prof, stamp, deps in rows:
         out.append(f"{stamp}: {' '.join(deps)} | $(ST)/build.done")
-        out.append(f"\t@bash scripts/cell.sh {base} {study} {d} '{m}' {s} {prof} $@")
+        sweep = sweep_set_of(a.campaign, m)
+        out.append(f"\t@bash scripts/cell.sh {base} {study} {d} '{m}' {s} {prof} $@" + (f" {sweep}" if sweep != "default" else ""))
     (plan / "cells.mk").write_text("\n".join(out) + "\n", encoding="utf-8")
     print(f"[plan] {a.campaign}: {len(rows)} cells -> {plan / 'cells.tsv'}")
 
