@@ -48,6 +48,13 @@ PROPOSED_QUERY_SCHEDULES = (
     QuerySchedule("balanced-recall", m_base=6, entropy_scale=12.5, m_max=25),
     QuerySchedule("recall-oriented", m_base=8, entropy_scale=15.0, m_max=30),
 )
+# Wider variants of the recall-oriented schedule (m_base, entropy_scale, m_max multiplied by
+# 1.5, 2, 3). Used only by LRIVF+PQ-NoCopiesSameLists so that its work range overlaps LR-IVF's.
+WIDE_QUERY_SCHEDULES = (
+    QuerySchedule("wide-1", m_base=12, entropy_scale=22.5, m_max=45),
+    QuerySchedule("wide-2", m_base=16, entropy_scale=30.0, m_max=60),
+    QuerySchedule("wide-3", m_base=24, entropy_scale=45.0, m_max=90),
+)
 FIXED_PROBE_SWEEP = (3, 5, 7, 10, 14, 20)
 
 # Rounded mean probe counts recorded from the prior balanced schedule.  These

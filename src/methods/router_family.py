@@ -573,6 +573,14 @@ class RouterConfig:
     # distances to the list centroids, quantile-matched to the router's entropy distribution).
     router_loss: str = "bce"
     probing_signal: str = "router"
+    # Serving controls (checkpoint ablations). Defaults reproduce LRIVF+PQ exactly.
+    primary_assignment: str = "router_top1"  # also "capacity_capped", "kmeans"
+    capacity_factor: float = 1.2  # cap = ceil(capacity_factor * N / B)
+    capacity_candidates: int = 16  # lists considered per vector when capping
+    probe_allocation: str = "formula"  # also "entropy_rank"
+    rank_alpha: float = 0.5
+    query_routing: str = "router"  # also "kmeans_centroids"
+    copies_enabled: bool = True  # False only for NoCopiesSameLists
     return_candidates_k: int | None = None
     seed: int = 0
 
@@ -621,6 +629,10 @@ class FitState:
     planner_metadata: dict[str, object] | None = None
     # Reviewer add-on: centroids, temperature and quantile map of the geometric probing signal.
     geo_signal: dict[str, np.ndarray] | None = None
+    # Quantiles of the database-side router entropy (entropy-rank probe allocation).
+    entropy_reference: np.ndarray | None = None
+    # Runtime-only cache of the k-means centroid router (centroids view, squared norms).
+    kmeans_router: tuple[np.ndarray, np.ndarray] | None = None
     # Runtime-only cache for the native serving path (dim perm, precomputed
     # list/codebook ADC terms, metric-normalized centroids). Never persisted.
     adc_precompute: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
@@ -1106,6 +1118,11 @@ def _load_fit_state(exp_dir: Path, cfg: RouterConfig) -> FitState:
         calibrated_entropy_scale=calibrated_entropy_scale,
         planner_metadata=planner_metadata,
         geo_signal=_load_geo_signal(staging_dir, cfg),
+        entropy_reference=(
+            np.load(staging_dir / "entropy_reference.npz")["quantiles"]
+            if (staging_dir / "entropy_reference.npz").exists()
+            else None
+        ),
     )
 
 
@@ -1224,6 +1241,22 @@ _ABLATION_BEHAVIOR_FIELDS: dict[str, frozenset[str]] = {
     "LRIVF+PQ-LoadAwareReplicate": frozenset({"assignment_strategy"}),
     "LRIVF+PQ-GeoSpillReplicate": frozenset({"assignment_strategy"}),
     "LRIVF+PQ-GeoEntropyProbe": frozenset({"probing_signal"}),
+    "LRIVF+PQ-CappedLists": frozenset({"primary_assignment"}),
+    "LRIVF+PQ-RankProbe": frozenset(
+        {"probe_depth", "probing_strategy", "m_base", "m_max", "probe_allocation"}
+    ),
+    "LRIVF+PQ-RankProbeA1": frozenset(
+        {"probe_depth", "probing_strategy", "m_base", "m_max", "probe_allocation", "rank_alpha"}
+    ),
+    "LRIVF+PQ-NoCopiesSameLists": frozenset({"copies_enabled"}),
+    "LRIVF+PQ-Repaired": frozenset(
+        {"primary_assignment", "assignment_strategy", "probe_depth", "probing_strategy",
+         "m_base", "m_max", "probe_allocation"}
+    ),
+    "GeoRecipe+PQ": frozenset(
+        {"primary_assignment", "query_routing", "assignment_strategy", "probe_depth",
+         "probing_strategy", "m_base", "m_max"}
+    ),
     "LRIVF+PQ-FixedProbe": frozenset({"probe_depth", "probing_strategy", "m_base", "m_max"}),
     "LRIVF+PQ-NoCascade": frozenset(
         {"pq_prefilter_enabled", "adaptive_keep_enabled", "difficulty_keep_enabled"}
@@ -2074,12 +2107,192 @@ def _replication_control_copies(
     return cand_ids[keep], cand_lists[keep], budget
 
 
+def _capacity_assign_python(order: np.ndarray, cand: np.ndarray, cap: int, counts: np.ndarray) -> tuple[np.ndarray, int]:
+    n, width = cand.shape
+    out = np.empty(n, dtype=np.int32)
+    overflow = 0
+    for t in range(order.shape[0]):
+        i = order[t]
+        placed = False
+        for j in range(width):
+            lst = cand[i, j]
+            if counts[lst] < cap:
+                out[i] = lst
+                counts[lst] += 1
+                placed = True
+                break
+        if not placed:
+            out[i] = cand[i, 0]
+            overflow += 1
+    return out, overflow
+
+
+if _HAS_NUMBA:
+    _capacity_assign_numba = njit(cache=True)(_capacity_assign_python)
+else:  # pragma: no cover
+    _capacity_assign_numba = None
+
+
+def _capacity_capped_primaries(
+    cand: np.ndarray,
+    top1_prob: np.ndarray,
+    cap: int,
+) -> tuple[np.ndarray, dict[str, object]]:
+    """Capacity-capped primary list per vector.
+
+    Vectors are visited in descending top-1 probability (stable, ties by vector id) and take the
+    first list in their candidate order whose count is below ``cap``. A vector whose candidates
+    are all full takes its top-1 list anyway and is counted as overflow.
+    """
+
+    n, width = cand.shape
+    partitions = int(cand.max()) + 1 if cand.size else 1
+    order = np.argsort(-top1_prob.astype(np.float64), kind="stable").astype(np.int64)
+    counts = np.zeros(partitions, dtype=np.int64)
+    cand32 = np.ascontiguousarray(cand, dtype=np.int32)
+    fn = _capacity_assign_numba if _capacity_assign_numba is not None else _capacity_assign_python
+    assign, overflow = fn(order, cand32, int(cap), counts)
+    return np.asarray(assign, dtype=np.int32), {"overflow_points": int(overflow), "placed_counts": counts}
+
+
+def _router_top_and_confidence_full(
+    index_train: np.ndarray,
+    rep_weights: RouterWeights,
+    cfg: RouterConfig,
+    width: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Router top-``width`` lists (sorted), argmax list and top-1 probability for every vector."""
+
+    n = index_train.shape[0]
+    top = np.empty((n, width), dtype=np.int32)
+    top1 = np.empty(n, dtype=np.int32)
+    top1_prob = np.empty(n, dtype=np.float32)
+    for start in range(0, n, cfg.reassign_batch_size):
+        end = min(start + cfg.reassign_batch_size, n)
+        logits = _router_forward(index_train[start:end], rep_weights)
+        top[start:end] = _topk_sorted(logits, width)
+        top1[start:end] = np.argmax(logits, axis=1).astype(np.int32, copy=False)
+        top1_prob[start:end] = _top1_probabilities(logits)
+    return top, top1, top1_prob
+
+
+def _copy_targets_excluding_primary(top: np.ndarray, primary: np.ndarray, extra: int) -> np.ndarray:
+    """First ``extra`` router lists per row that differ from the row's primary list."""
+
+    not_primary = top != primary[:, None]
+    rank = np.cumsum(not_primary, axis=1)
+    pick = not_primary & (rank <= extra)
+    return top[pick].reshape(top.shape[0], extra).astype(np.int32, copy=False)
+
+
+def _rank_probe_counts(
+    entropy: np.ndarray,
+    reference_quantiles: np.ndarray,
+    *,
+    m: int,
+    alpha: float,
+    partitions: int,
+) -> np.ndarray:
+    """Entropy-rank allocation: m(q) = clip(round(m * (1 + alpha * (2u - 1))), 1, min(B, 3m))."""
+
+    levels = max(int(reference_quantiles.shape[0]) - 1, 1)
+    u = np.searchsorted(reference_quantiles, entropy.astype(np.float64)) / float(levels)
+    u = np.clip(u, 0.0, 1.0)
+    w = 1.0 + float(alpha) * (2.0 * u - 1.0)
+    counts = np.rint(float(m) * w)
+    return np.clip(counts, 1, min(int(partitions), 3 * int(m))).astype(np.int32)
+
+
+def _entropy_reference_quantiles(
+    router_train: np.ndarray,
+    weights: list[RouterWeights],
+    cfg: RouterConfig,
+) -> np.ndarray:
+    """1,001 quantiles of the router entropy on the 2,000-vector sample (database vectors only)."""
+
+    sample_n = min(2000, router_train.shape[0])
+    sample_idx = np.random.RandomState(cfg.seed).choice(router_train.shape[0], sample_n, replace=False)
+    sample = router_train[sample_idx].astype(np.float32, copy=False)
+    entropy = _router_entropy_avg(sample, weights)
+    return np.quantile(entropy.astype(np.float64), np.linspace(0.0, 1.0, GEO_QUANTILES))
+
+
+def _kmeans_router_view(state: FitState, metric: str) -> tuple[np.ndarray, np.ndarray]:
+    if state.kmeans_router is None:
+        if state.ivf_centroids is None:
+            raise ValueError("kmeans_centroids query routing needs the k-means centroids")
+        view = _geo_view(state.ivf_centroids, metric)
+        state.kmeans_router = (view, np.sum(view * view, axis=1).astype(np.float32))
+    return state.kmeans_router
+
+
+def _route_queries(
+    batch: np.ndarray,
+    state: FitState,
+    cfg: RouterConfig,
+    *,
+    probe_depth: int,
+    m_cap: int,
+    adaptive_probing: bool,
+    metric: str,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Rank lists for a query batch and decide each query's probe count.
+
+    Shared by both serving loops. Returns ``(topm (batch, reps, m_cap), probe_counts, entropy)``.
+    """
+
+    rank_probing = cfg.probe_allocation == "entropy_rank"
+    per_rep_topm: list[np.ndarray] = []
+    entropy_sum = np.zeros(batch.shape[0], dtype=np.float32)
+    if cfg.query_routing == "kmeans_centroids":
+        centroids, c_norm2 = _kmeans_router_view(state, metric)
+        d2 = _centroid_sq_dists(_geo_view(batch, metric), centroids, c_norm2)
+        per_rep_topm.append(_topk_sorted(-d2, m_cap))
+    else:
+        for rep_weights in state.weights:
+            logits = _router_forward(batch, rep_weights)
+            per_rep_topm.append(_topk_sorted(logits, m_cap))
+            if (adaptive_probing and state.geo_signal is None) or rank_probing:
+                ent, _ = _softmax_entropy(logits)
+                entropy_sum += ent
+    stacked = np.stack(per_rep_topm, axis=1)
+    probe_counts = np.full(batch.shape[0], int(probe_depth), dtype=np.int32)
+    entropy_avg = entropy_sum / max(cfg.repetitions, 1)
+    if adaptive_probing and state.geo_signal is not None:
+        entropy_avg = _geometric_query_entropy(batch, state.geo_signal, metric)
+    if adaptive_probing:
+        _, probe_counts = _selector_probe_counts(
+            entropy_avg,
+            partitions=cfg.index_partitions,
+            m_base=int(cfg.m_base),
+            m_cap=int(m_cap),
+            entropy_scale=float(
+                state.calibrated_entropy_scale
+                if state.calibrated_entropy_scale is not None
+                else cfg.entropy_scale
+            ),
+        )
+    elif rank_probing:
+        if state.entropy_reference is None:
+            raise FileNotFoundError(f"{cfg.method} allocates probes by entropy rank but has no entropy reference")
+        probe_counts = _rank_probe_counts(
+            entropy_avg,
+            state.entropy_reference,
+            m=int(probe_depth),
+            alpha=float(cfg.rank_alpha),
+            partitions=cfg.index_partitions,
+        )
+    return stacked, probe_counts, entropy_avg
+
+
 def _full_index_lookups(
     index_train: np.ndarray,
     weights: list[RouterWeights],
     cfg: RouterConfig,
     *,
     stats: list[dict[str, object]] | None = None,
+    kmeans_list_ids: np.ndarray | None = None,
+    capacity_out: list[dict[str, object]] | None = None,
 ) -> tuple[list[tuple[np.ndarray, np.ndarray]], np.ndarray]:
     lookups: list[tuple[np.ndarray, np.ndarray]] = []
     point_to_buckets = np.empty((index_train.shape[0], cfg.repetitions), dtype=np.int32)
@@ -2088,8 +2301,78 @@ def _full_index_lookups(
     if cfg.assignment_strategy in REPLICATION_CONTROL_STRATEGIES and not control_lookup:
         raise ValueError(f"{cfg.assignment_strategy} needs max_assignments > 1")
     max_assignments = int(max(1, min(cfg.max_assignments, cfg.index_partitions)))
+    substituted = cfg.primary_assignment != "router_top1" or not cfg.copies_enabled
+    if cfg.primary_assignment not in ("router_top1", "capacity_capped", "kmeans"):
+        raise ValueError(f"unknown primary_assignment {cfg.primary_assignment!r}")
+    if substituted and cfg.repetitions != 1:
+        raise ValueError("substituted primaries are defined for a single repetition")
     for rep, rep_weights in enumerate(weights):
-        if control_lookup:
+        if substituted:
+            n = index_train.shape[0]
+            partitions = cfg.index_partitions
+            width = max_assignments
+            if cfg.primary_assignment == "capacity_capped":
+                width = max(width, min(int(cfg.capacity_candidates), partitions))
+            top, top1, top1_prob = _router_top_and_confidence_full(index_train, rep_weights, cfg, width)
+            cap_info: dict[str, object] = {}
+            if cfg.primary_assignment == "router_top1":
+                primary = top1
+            elif cfg.primary_assignment == "kmeans":
+                if kmeans_list_ids is None:
+                    raise ValueError("primary_assignment='kmeans' needs the k-means list ids")
+                primary = np.asarray(kmeans_list_ids, dtype=np.int32)
+            else:
+                cap = int(np.ceil(float(cfg.capacity_factor) * n / partitions))
+                primary, capped = _capacity_capped_primaries(top[:, : min(int(cfg.capacity_candidates), partitions)], top1_prob, cap)
+                placed = capped.pop("placed_counts")
+                sizes_p = np.bincount(primary, minlength=partitions).astype(np.float64)
+                cap_info = {
+                    "cap": cap,
+                    "max_list": int(placed.max()),
+                    "max_list_incl_overflow": int(sizes_p.max()),
+                    "overflow_points": int(capped["overflow_points"]),
+                    "empty_lists": int(np.count_nonzero(sizes_p == 0)),
+                    "sum_n2_over_n": float(np.sum(sizes_p * sizes_p) / n),
+                    "points": int(n),
+                }
+                if capacity_out is not None:
+                    capacity_out.append(cap_info)
+            point_to_buckets[:, rep] = primary
+            confident = np.flatnonzero(top1_prob < float(cfg.assignment_threshold)).astype(np.int32)
+            budget_points = int(confident.shape[0])
+            extra = max_assignments - 1
+            geo_diag = {}
+            if not cfg.copies_enabled or max_assignments <= 1 or cfg.assignment_strategy == "single":
+                extra_ids = np.empty(0, dtype=np.int32)
+                extra_lists = np.empty(0, dtype=np.int32)
+                budget = 0
+            elif cfg.assignment_strategy == "confidence_threshold":
+                extra_ids = np.repeat(confident, extra)
+                extra_lists = _copy_targets_excluding_primary(
+                    top[confident, :max_assignments], primary[confident], extra
+                ).reshape(-1)
+                budget = budget_points * extra
+            elif cfg.assignment_strategy == "geometric_spill_budget_matched":
+                spill_top = top[:, :max_assignments].copy()
+                spill_top[:, 0] = primary
+                extra_ids, extra_lists, geo_diag = _geometric_spill_copies(index_train, spill_top, budget_points, cfg)
+                budget = budget_points * extra
+            else:
+                raise ValueError(f"{cfg.assignment_strategy} is not supported with a substituted primary")
+            rep_ids = np.concatenate([np.arange(n, dtype=np.int32), extra_ids.astype(np.int32, copy=False)])
+            rep_buckets = np.concatenate([primary, extra_lists.astype(np.int32, copy=False)]).astype(np.int32, copy=False)
+            lookups.append(_build_inverted_multi(rep_ids, rep_buckets, cfg.index_partitions))
+            if stats is not None:
+                sizes = np.bincount(rep_buckets, minlength=cfg.index_partitions)
+                stats.append({
+                    "rep": rep, "strategy": cfg.assignment_strategy, "points": int(n),
+                    "primary_assignment": cfg.primary_assignment, "copies_enabled": bool(cfg.copies_enabled),
+                    "copy_budget": int(budget), "extra_copies": int(extra_ids.shape[0]),
+                    "replicated_points": int(np.unique(extra_ids).shape[0]),
+                    "list_size_max": int(sizes.max()), "list_size_mean": float(sizes.mean()),
+                    **geo_diag,
+                })
+        elif control_lookup:
             top, top1_prob = _router_topk_and_confidence(index_train, rep_weights, cfg, max_assignments)
             geo_diag: dict[str, object] = {}
             if cfg.assignment_strategy == "geometric_spill_budget_matched":
@@ -2436,10 +2719,23 @@ class RouterFamily:
         index_build_t0 = time.perf_counter()
         t0 = time.perf_counter()
         replication_stats: list[dict[str, object]] = []
+        capacity_stats: list[dict[str, object]] = []
+        kmeans_primary_ids = None
+        if self.cfg.primary_assignment == "kmeans":
+            if init_state.ivf_centroids is None:
+                raise ValueError("primary_assignment='kmeans' needs the k-means initialisation state")
+            kmeans_primary_ids = _ivf_list_ids(bundle.index_train, init_state.ivf_centroids, self.cfg.metric)
         lookups, point_to_buckets = _full_index_lookups(
-            bundle.index_train, weights, self.cfg, stats=replication_stats
+            bundle.index_train, weights, self.cfg, stats=replication_stats,
+            kmeans_list_ids=kmeans_primary_ids, capacity_out=capacity_stats,
         )
         lookup_seconds = time.perf_counter() - t0
+        if capacity_stats:
+            write_json(ensure_dir(exp_dir / "staging") / "capacity_stats.json", capacity_stats[0])
+            info(
+                f"  - capacity-capped primaries: cap={capacity_stats[0]['cap']}, "
+                f"max list {capacity_stats[0]['max_list']}, overflow {capacity_stats[0]['overflow_points']}"
+            )
         if replication_stats:
             # Outside the manifest's index-file list: provenance only, never counted as index bytes.
             write_json(ensure_dir(exp_dir / "staging") / "replication_stats.json", replication_stats)
@@ -2456,7 +2752,11 @@ class RouterFamily:
         pq_dim_perm = None
         planner_metadata = _planner_metadata_from_config(self.cfg)
         if init_state.ivf_centroids is not None:
-            ivf_list_ids = _ivf_list_ids(bundle.index_train, init_state.ivf_centroids, self.cfg.metric)
+            ivf_list_ids = (
+                kmeans_primary_ids
+                if kmeans_primary_ids is not None
+                else _ivf_list_ids(bundle.index_train, init_state.ivf_centroids, self.cfg.metric)
+            )
             if self.cfg.pq_enabled and self.cfg.diagnostic_planner_enabled:
                 training_diagnostics = _router_training_diagnostics(
                     router_train=bundle.router_train,
@@ -2538,6 +2838,14 @@ class RouterFamily:
             )
         elif self.cfg.probing_signal != "router":
             raise ValueError(f"unknown probing_signal {self.cfg.probing_signal!r}")
+        entropy_reference = None
+        if self.cfg.probe_allocation == "entropy_rank":
+            entropy_reference = _entropy_reference_quantiles(bundle.router_train, weights, self.cfg)
+            np.savez(ensure_dir(exp_dir / "staging") / "entropy_reference.npz", quantiles=entropy_reference)
+        elif self.cfg.probe_allocation != "formula":
+            raise ValueError(f"unknown probe_allocation {self.cfg.probe_allocation!r}")
+        if self.cfg.query_routing not in ("router", "kmeans_centroids"):
+            raise ValueError(f"unknown query_routing {self.cfg.query_routing!r}")
         index_seconds = time.perf_counter() - index_build_t0
         artifact_t0 = time.perf_counter()
         _write_training_artifacts(
@@ -2643,6 +2951,7 @@ class RouterFamily:
             calibrated_entropy_scale=calibrated_entropy_scale,
             planner_metadata=planner_metadata,
             geo_signal=geo_signal,
+            entropy_reference=entropy_reference,
         )
 
     def evaluate(
@@ -2667,6 +2976,8 @@ class RouterFamily:
         metric = self.cfg.metric
         adaptive_probing = self.cfg.probing_strategy == "entropy_adaptive"
         m_cap = int(min(self.cfg.index_partitions, self.cfg.m_max)) if adaptive_probing else int(probe_depth)
+        if self.cfg.probe_allocation == "entropy_rank":
+            m_cap = int(min(self.cfg.index_partitions, 3 * int(probe_depth)))
         if self.cfg.repetitions == 1 and self.cfg.min_reps <= 1:
             # Single-repetition methods (LRIVF and LRIVF+PQ) define the
             # candidate pool as the full union of probed lists. The legacy
@@ -2739,31 +3050,10 @@ class RouterFamily:
                 batch = bundle.queries[start:end]
                 batch_query_view = query_view[start:end]
                 t_probe_start = time.perf_counter()
-                per_rep_topm: list[np.ndarray] = []
-                entropy_sum = np.zeros(end - start, dtype=np.float32)
-                for rep_weights in state.weights:
-                    logits = _router_forward(batch, rep_weights)
-                    per_rep_topm.append(_topk_sorted(logits, m_cap))
-                    if adaptive_probing and state.geo_signal is None:
-                        ent, _ = _softmax_entropy(logits)
-                        entropy_sum += ent
-                stacked = np.stack(per_rep_topm, axis=1)
-                probe_counts = np.full(end - start, int(probe_depth), dtype=np.int32)
-                entropy_avg = entropy_sum / max(self.cfg.repetitions, 1)
-                if adaptive_probing and state.geo_signal is not None:
-                    entropy_avg = _geometric_query_entropy(batch, state.geo_signal, metric)
-                if adaptive_probing:
-                    _, probe_counts = _selector_probe_counts(
-                        entropy_avg,
-                        partitions=self.cfg.index_partitions,
-                        m_base=int(self.cfg.m_base),
-                        m_cap=int(m_cap),
-                        entropy_scale=float(
-                            state.calibrated_entropy_scale
-                            if state.calibrated_entropy_scale is not None
-                            else self.cfg.entropy_scale
-                        ),
-                    )
+                stacked, probe_counts, entropy_avg = _route_queries(
+                    batch, state, self.cfg, probe_depth=int(probe_depth), m_cap=m_cap,
+                    adaptive_probing=adaptive_probing, metric=metric,
+                )
                 if diagnostic:
                     t_probe_total += time.perf_counter() - t_probe_start
                     if probe_count_trace is not None:
@@ -2963,31 +3253,10 @@ class RouterFamily:
             batch = bundle.queries[start:end]
             batch_query_view = query_view[start:end]
             t_probe_start = time.perf_counter()
-            per_rep_topm: list[np.ndarray] = []
-            entropy_sum = np.zeros(end - start, dtype=np.float32)
-            for rep_weights in state.weights:
-                logits = _router_forward(batch, rep_weights)
-                per_rep_topm.append(_topk_sorted(logits, m_cap))
-                if adaptive_probing and state.geo_signal is None:
-                    ent, _ = _softmax_entropy(logits)
-                    entropy_sum += ent
-            stacked = np.stack(per_rep_topm, axis=1)  # (batch, R, m)
-            probe_counts = np.full(end - start, int(probe_depth), dtype=np.int32)
-            entropy_avg = entropy_sum / max(self.cfg.repetitions, 1)
-            if adaptive_probing and state.geo_signal is not None:
-                entropy_avg = _geometric_query_entropy(batch, state.geo_signal, metric)
-            if adaptive_probing:
-                _, probe_counts = _selector_probe_counts(
-                    entropy_avg,
-                    partitions=self.cfg.index_partitions,
-                    m_base=int(self.cfg.m_base),
-                    m_cap=int(m_cap),
-                    entropy_scale=float(
-                        state.calibrated_entropy_scale
-                        if state.calibrated_entropy_scale is not None
-                        else self.cfg.entropy_scale
-                    ),
-                )
+            stacked, probe_counts, entropy_avg = _route_queries(
+                batch, state, self.cfg, probe_depth=int(probe_depth), m_cap=m_cap,
+                adaptive_probing=adaptive_probing, metric=metric,
+            )
             if diagnostic:
                 t_probe_total += time.perf_counter() - t_probe_start
                 if router_entropy_trace is not None:
@@ -3594,6 +3863,7 @@ def _make_lrivfpq_pq_config(
     exact_rerank: bool = True,
     epochs: int = 20,
     hidden: int = 512,
+    overrides: dict[str, object] | None = None,
 ) -> RouterConfig:
     """Create the final LRIVF+PQ configuration or one causal ablation.
 
@@ -3631,7 +3901,7 @@ def _make_lrivfpq_pq_config(
         planner_enabled = True
         pq_m_strategy = "diagnostic"
     fixed_probe_value = int(fixed_probe) if fixed_probe is not None else None
-    return RouterConfig(
+    cfg = RouterConfig(
         dataset=dataset,
         method=method,
         epochs=epochs,
@@ -3683,6 +3953,7 @@ def _make_lrivfpq_pq_config(
         return_candidates_k=256,
         seed=seed,
     )
+    return replace(cfg, **overrides) if overrides else cfg
 
 
 def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFamily:
@@ -3786,6 +4057,44 @@ def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFam
                 seed=seed,
                 prefilter=True,
                 replication_control="geometric_spill_budget_matched",
+            )
+        )
+    fixed_by_dataset = BALANCED_FIXED_PROBE_BY_DATASET.get(dataset)
+    addon_variants: dict[str, tuple[str, dict[str, object], bool]] = {
+        "LRIVF+PQ-CAPPEDLISTS": ("LRIVF+PQ-CappedLists", {"primary_assignment": "capacity_capped"}, False),
+        "LRIVF+PQ-RANKPROBE": ("LRIVF+PQ-RankProbe", {"probe_allocation": "entropy_rank", "rank_alpha": 0.5}, True),
+        "LRIVF+PQ-RANKPROBEA1": ("LRIVF+PQ-RankProbeA1", {"probe_allocation": "entropy_rank", "rank_alpha": 1.0}, True),
+        "LRIVF+PQ-NOCOPIESSAMELISTS": ("LRIVF+PQ-NoCopiesSameLists", {"copies_enabled": False}, False),
+        "LRIVF+PQ-REPAIRED": (
+            "LRIVF+PQ-Repaired",
+            {
+                "primary_assignment": "capacity_capped",
+                "assignment_strategy": "geometric_spill_budget_matched",
+                "probe_allocation": "entropy_rank",
+                "rank_alpha": 0.5,
+            },
+            True,
+        ),
+        "GEORECIPE+PQ": (
+            "GeoRecipe+PQ",
+            {
+                "primary_assignment": "kmeans",
+                "assignment_strategy": "geometric_spill_budget_matched",
+                "query_routing": "kmeans_centroids",
+            },
+            True,
+        ),
+    }
+    if key in addon_variants:
+        method_name, overrides, fixed = addon_variants[key]
+        return RouterFamily(
+            _make_lrivfpq_pq_config(
+                dataset=dataset,
+                method=method_name,
+                seed=seed,
+                prefilter=True,
+                fixed_probe=fixed_by_dataset if fixed else None,
+                overrides=overrides,
             )
         )
     if key in {"LRIVF+PQ-GEOENTROPYPROBE", "LRIVFPQ-GEOENTROPYPROBE", "LRIVFPQ_GEO_ENTROPY_PROBE"}:

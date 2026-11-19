@@ -18,7 +18,7 @@ from methods.lrivf import LRIVF, LRIVFPQ, LRIVFPQCodesOnly, make_lrivf_ablation
 from methods.bliss import Bliss
 from methods.faiss_baselines import FaissConfig, Hnsw, Ivf, IvfPQ, make_method as make_faiss_method
 from methods.lira import Lira
-from measurement_contract import FIXED_PROBE_SWEEP, PROPOSED_QUERY_SCHEDULES
+from measurement_contract import FIXED_PROBE_SWEEP, PROPOSED_QUERY_SCHEDULES, WIDE_QUERY_SCHEDULES
 from run_contract import (
     build_run_request,
     config_payload,
@@ -38,6 +38,12 @@ _CHECKPOINT_ABLATIONS = {
     "LRIVF+PQ-LoadAwareReplicate",
     "LRIVF+PQ-GeoSpillReplicate",
     "LRIVF+PQ-GeoEntropyProbe",
+    "LRIVF+PQ-CappedLists",
+    "LRIVF+PQ-RankProbe",
+    "LRIVF+PQ-RankProbeA1",
+    "LRIVF+PQ-NoCopiesSameLists",
+    "LRIVF+PQ-Repaired",
+    "GeoRecipe+PQ",
 }
 _SHARED_MADAPT_INDEX_MODES = {"LRIVF+PQ-CodesOnly"}
 _TRAINED_ROUTER_SOURCES = {
@@ -65,10 +71,21 @@ _PROPOSED_QUERY_SWEEP = tuple(
     }
     for schedule in PROPOSED_QUERY_SCHEDULES
 )
+_WIDE_QUERY_SWEEP = tuple(
+    {
+        "operating_point_id": schedule.operating_point_id,
+        "m_base": schedule.m_base,
+        "entropy_scale": schedule.entropy_scale,
+        "m_max": schedule.m_max,
+    }
+    for schedule in WIDE_QUERY_SCHEDULES
+)
 _DECOMPOSITION_METHODS = {
     "LRIVF+PQ-NoMultiAssign", "LRIVF+PQ-NoCascade", "LRIVF+PQ-FixedProbe",
     "LRIVF+PQ-StandardCodes", "LRIVF+PQ-RandomReplicate", "LRIVF+PQ-LoadAwareReplicate",
     "LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-GeoEntropyProbe",
+    "LRIVF+PQ-CappedLists", "LRIVF+PQ-RankProbe", "LRIVF+PQ-RankProbeA1",
+    "LRIVF+PQ-NoCopiesSameLists", "LRIVF+PQ-Repaired", "GeoRecipe+PQ",
 }
 _TRAINED_VARIANTS = {"LRIVF+PQ-SoftmaxCE", "LRIVF+PQ-Epochs60", "LRIVF+PQ-Hidden1024"}
 _QUERY_SWEEP_METHODS = {
@@ -80,11 +97,18 @@ _QUERY_SWEEP_METHODS = {
 def _query_operating_points(method_id: str) -> tuple[dict[str, object], ...]:
     if method_id in {"BLISS", "NeuralLSH"}:
         return _ROUTER_PROBE_SWEEP
-    if method_id == "LRIVF+PQ-FixedProbe":
+    if method_id in {"LRIVF+PQ-FixedProbe", "GeoRecipe+PQ"}:
         return tuple(
             {"operating_point_id": f"probe-{p}", "probe_depth": p, "m_base": p, "m_max": p}
             for p in FIXED_PROBE_SWEEP
         )
+    if method_id in {"LRIVF+PQ-RankProbe", "LRIVF+PQ-RankProbeA1", "LRIVF+PQ-Repaired"}:
+        return tuple(
+            {"operating_point_id": f"rank-{p}", "probe_depth": p, "m_base": p, "m_max": p}
+            for p in FIXED_PROBE_SWEEP
+        )
+    if method_id == "LRIVF+PQ-NoCopiesSameLists":
+        return _PROPOSED_QUERY_SWEEP + _WIDE_QUERY_SWEEP
     if method_id in {"LRIVF", "LRIVF+PQ", "LRIVF+PQ-CodesOnly"} | _DECOMPOSITION_METHODS | _TRAINED_VARIANTS:
         return _PROPOSED_QUERY_SWEEP
     if method_id == "LIRA":
