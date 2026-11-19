@@ -127,3 +127,20 @@ def test_factorial_cells_differ_only_in_declared_decisions():
     assert make_router_method("GeoRecipe+PQ-NoCascade", "glove10k").cfg.pq_prefilter_enabled is False
     assert make_router_method("LRIVF+PQ-R2", "glove10k").cfg.max_assignments == 2
     assert make_router_method("LRIVF+PQ-Tau090", "glove10k").cfg.assignment_threshold == 0.9
+
+
+@pytest.mark.parametrize("method", [
+    "GeoRecipe+PQ", "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C10", "GeoRecipe+PQ-C25", "GeoRecipe+PQ-C50",
+    "GeoRecipe+PQ-NoCascade", "Factorial-KMeansLists-MLP", "Factorial-LearnedLists-Centroid",
+    "Factorial-LearnedLists-MLP", "LRIVF+PQ-Tau050", "LRIVF+PQ-Tau090", "LRIVF+PQ-R2", "LRIVF+PQ-R4",
+])
+def test_causal_contract_of_every_new_checkpoint_ablation(method):
+    import json
+    from dataclasses import asdict
+
+    full = make_router_method("LRIVF+PQ", "glove10k", seed=0).cfg
+    variant = make_router_method(method, "glove10k", seed=0).cfg
+    source = json.loads(json.dumps(asdict(full), default=str))
+    contract = rf._ablation_config_contract(source_cfg=source, resolved_cfg=variant)
+    assert contract["status"] == "validated"
+    assert set(contract["actual_behavior_fields"]) == set(rf._ABLATION_BEHAVIOR_FIELDS[method])
