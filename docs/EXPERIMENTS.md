@@ -192,3 +192,14 @@ and a comparison where either side lacks the chosen metric prints `n/a (metric m
 The reason is that for cascade methods `avg_computations` counts only the candidates that survive the prefix
 filter and omits the prefix scan, while exact and IVF-PQ+R methods count every candidate, so comparing the
 reported values across the two groups favours the cascade; scoring-equivalent work puts both on one scale.
+
+## Add-on 2: fixed in advance
+
+1. The geometric recipe's headline setting is `GeoRecipe+PQ` as run in the add-on campaign (copy budget inherited from
+   LR-IVF's confidence rule). Copy fractions C0, C10, C25 and C50 are sensitivity only; no fraction is chosen on test queries.
+2. Baselines with exact re-ranking are compared at their best re-rank depth (lower envelope over 64, 128, 256, 512).
+3. Factorial predictions (verdicts as in section 5, primary metric):
+   Z1 k-means lists beat learned lists under centroid routing (SUPPORTED on >= 3 of 4 corpora);
+   Z2 k-means lists beat learned lists under MLP routing (SUPPORTED on >= 3 of 4);
+   Z3 MLP routing vs centroid routing on k-means lists: no directional prediction (two-sided);
+   Z4 MLP routing beats centroid routing on learned lists (SUPPORTED on >= 3 of 4).
