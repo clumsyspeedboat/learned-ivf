@@ -45,7 +45,7 @@ def main() -> None:
     queries = load_queries_only(args.dataset, data_root)
     metric = str(cfg.get("metric", "l2"))
     queries = _normalize_if_cosine(queries, metric)
-    if str(cfg.get("index_kind")) == "ivfpq":
+    if str(cfg.get("index_kind")) in {"ivfpq", "ivfpqfs"}:
         queries = _pad_vectors(queries, int(cfg.get("pq_m", 16)))
     query_batch = queries.astype(np.float32, copy=False)
     rerank_train = None
@@ -64,7 +64,7 @@ def main() -> None:
 
     index = faiss.read_index(str(exp_dir / "staging" / "faiss.index"))
     index_kind = str(cfg.get("index_kind"))
-    if index_kind in {"ivf", "ivfpq"} and cfg.get("nprobe") is not None:
+    if index_kind in {"ivf", "ivfpq", "ivfpqfs"} and cfg.get("nprobe") is not None:
         index.nprobe = int(cfg["nprobe"])
     if index_kind == "hnsw" and cfg.get("hnsw_ef_search") is not None:
         index.hnsw.efSearch = int(cfg["hnsw_ef_search"])

@@ -14,6 +14,8 @@ from cli_run_competitiveness import (
     _CLASSICAL_SWEEPS,
     _QUERY_SWEEP_METHODS,
     _make_method,
+    classical_sweep,
+    rerank_depths,
     _query_operating_points,
     _validate_checkpoint_compatibility,
 )
@@ -54,8 +56,12 @@ def _run(args: argparse.Namespace) -> int:
     method_id = canonical_method_id(M)
     method = _make_method(M, X, seed=K)
     config = config_payload(method)
+    sweep_set = args.sweep_set
     if method_id in _CLASSICAL_SWEEPS:
-        config["operating_points"] = list(_CLASSICAL_SWEEPS[method_id])
+        config["operating_points"] = list(classical_sweep(method_id, sweep_set))
+        if sweep_set != "default":
+            config["sweep_set"] = sweep_set
+            config["rerank_depths"] = list(rerank_depths(method_id, sweep_set) or [])
     elif method_id in _QUERY_SWEEP_METHODS:
         config["query_operating_points"] = list(_query_operating_points(method_id))
     else:
@@ -91,8 +97,10 @@ def _run(args: argparse.Namespace) -> int:
     write_run_request(exp_dir, request)
     if method_id in _CLASSICAL_SWEEPS:
         train, queries, neighbors = load_search_dataset(X, data_root)
+        depths = rerank_depths(method_id, sweep_set)
+        extra = {"rerank_depths": depths} if depths else {}
         raw = method.run_sweep(train, queries, neighbors, exp_dir, data_root=data_root,
-                               operating_points=_CLASSICAL_SWEEPS[method_id])
+                               operating_points=classical_sweep(method_id, sweep_set), **extra)
     elif method_id == "LIRA":
         raw = method.run_competitiveness_sweep(**kwargs)
     else:
@@ -128,6 +136,7 @@ def main() -> None:
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--data-root", required=True)
     p.add_argument("--stamp", required=True)
+    p.add_argument("--sweep-set", choices=("default", "dense"), default="default")
     args = p.parse_args()
     try:
         rc = _run(args)

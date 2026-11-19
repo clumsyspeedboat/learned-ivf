@@ -163,6 +163,31 @@ def _rerank_candidate_ids_prepared(
     return output
 
 
+_PQ_KINDS = {"ivfpq", "ivfpqfs"}
+FASTSCAN_BITS = 4
+RERANK_DEPTHS = (64, 128, 256, 512)
+DEFAULT_RERANK_DEPTH = 256
+
+
+def fastscan_m(padded_dim: int, ivfpq_m: int) -> int:
+    """Subquantizers of the 4-bit FastScan index: twice IVF-PQ+R's (same code bytes) when the dimension allows.
+
+    Otherwise the largest even M that divides the padded dimension with M / 2 <= ivfpq_m bytes per code.
+    """
+
+    for m in range(2 * int(ivfpq_m), 1, -1):
+        if m % 2 == 0 and padded_dim % m == 0 and m // 2 <= int(ivfpq_m):
+            return m
+    raise ValueError(f"no valid FastScan M for dim={padded_dim}, ivfpq_m={ivfpq_m}")
+
+
+def rerank_operating_point_id(op_name: str, requested: int, depth: int | None) -> str:
+    base = f"{op_name.lower()}-{int(requested)}"
+    if depth is None or int(depth) == DEFAULT_RERANK_DEPTH:
+        return base
+    return f"{base}-rr{int(depth)}"
+
+
 @dataclass(frozen=True)
 class FaissConfig:
     dataset: str
@@ -222,7 +247,17 @@ class FaissBaseline:
 
     @property
     def exact_rerank_enabled(self) -> bool:
-        return self.index_kind == "ivfpq" and int(self.cfg.return_candidates_k or 0) > int(self.cfg.k)
+        return self.index_kind in _PQ_KINDS and int(self.cfg.return_candidates_k or 0) > int(self.cfg.k)
+
+    rerank_depth: int | None = None  # search-time exact re-rank depth (None: cfg.return_candidates_k)
+
+    def _code_params(self, dim: int) -> tuple[int, int]:
+        """(subquantizers, bits per subquantizer) of the code actually scanned, for an unpadded dimension."""
+        m, bits = int(self.cfg.pq_m), int(self.cfg.pq_bits)
+        if self.index_kind == "ivfpqfs":
+            padded = int(math.ceil(dim / float(m)) * m)
+            return fastscan_m(padded, m), FASTSCAN_BITS
+        return m, bits
 
     def _write_config(self, exp_dir: Path, *, operating_points: Iterable[int] | None = None) -> None:
         write_json(
@@ -245,7 +280,7 @@ class FaissBaseline:
 
         train_vecs = _normalize_if_cosine(train, self.cfg.metric)
         query_vecs = _normalize_if_cosine(queries, self.cfg.metric)
-        if self.index_kind == "ivfpq":
+        if self.index_kind in _PQ_KINDS:
             train_vecs = _pad_vectors(train_vecs, self.cfg.pq_m)
             query_vecs = _pad_vectors(query_vecs, self.cfg.pq_m)
         train_vecs = train_vecs.astype(np.float32, copy=False)
@@ -279,6 +314,16 @@ class FaissBaseline:
             index.pq.cp.seed = int(self.cfg.index_seed)
             index.train(sample)
             build_train_s = time.perf_counter() - t0
+        elif self.index_kind == "ivfpqfs":
+            fs_m = fastscan_m(int(dimension), int(self.cfg.pq_m))
+            index = faiss.IndexIVFPQFastScan(
+                faiss.IndexFlatL2(dimension), dimension, self.cfg.partitions, fs_m, FASTSCAN_BITS
+            )
+            index.cp.seed = int(self.cfg.index_seed)
+            index.cp.niter = int(self.cfg.ivf_niter)
+            index.pq.cp.seed = int(self.cfg.index_seed)
+            index.train(sample)
+            build_train_s = time.perf_counter() - t0
         elif self.index_kind == "hnsw":
             index = faiss.IndexHNSWFlat(dimension, int(self.cfg.hnsw_m), faiss.METRIC_L2)
             index.hnsw.efConstruction = int(self.cfg.hnsw_ef_construction)
@@ -305,7 +350,7 @@ class FaissBaseline:
         )
 
         list_sizes = None
-        if self.index_kind in {"ivf", "ivfpq"}:
+        if self.index_kind in {"ivf"} | _PQ_KINDS:
             _, list_ids = index.quantizer.search(train_vecs, 1)
             list_ids = list_ids.reshape(-1).astype(np.int32, copy=False)
             np.save(staging / "ivf_list_ids_index.npy", list_ids)
@@ -355,7 +400,11 @@ class FaissBaseline:
             import faiss
         except Exception as exc:  # pragma: no cover
             raise RuntimeError("faiss-cpu is required") from exc
-        return_k = max(self.cfg.k, int(self.cfg.return_candidates_k or self.cfg.k))
+        if self.rerank_depth:
+            # Exactly this many candidates are re-ranked (also below k: the tail of the top-k stays empty).
+            return_k = int(self.rerank_depth)
+        else:
+            return_k = max(self.cfg.k, int(self.cfg.return_candidates_k or self.cfg.k))
         del train, queries  # the prepared views in ``build`` are authoritative
         query_count = int(build.query_vecs.shape[0])
         if query_limit is not None:
@@ -487,7 +536,7 @@ class FaissBaseline:
             serialized_artifacts_mb=float(manifest["serving_footprint_mb"]),
             external_vector_payload_mb=self._external_vector_payload_mb(canonical_vector_payload_mb),
             canonical_vector_payload_mb=canonical_vector_payload_mb,
-            requires_full_vectors=(self.index_kind != "ivfpq" or self.exact_rerank_enabled),
+            requires_full_vectors=(self.index_kind not in _PQ_KINDS or self.exact_rerank_enabled),
         )
         return self._evaluate_rows(
             build=build, train=train, neighbors=neighbors, exp_dir=exp_dir, isolated_mem=isolated_mem,
@@ -527,7 +576,7 @@ class FaissBaseline:
                 np.float64, copy=False
             )
             candidate_stats = ivf_candidate_stats(build.list_sizes, probe_lists)
-            if self.index_kind == "ivfpq":
+            if self.index_kind in _PQ_KINDS:
                 candidate_stats = type(candidate_stats)(
                     mean=candidate_stats.mean,
                     minimum=candidate_stats.minimum,
@@ -567,12 +616,15 @@ class FaissBaseline:
     ) -> dict[str, float | int | str | bool | None]:
         timing_metrics = timing_contract_metrics(batch1=batch1_timing, batch256=batch256_timing)
         exact_rerank_work = float(exact_rerank_count or 0.0)
-        if self.index_kind == "ivfpq":
+        code_m, code_bits = self._code_params(int(train.shape[1]))
+        if self.index_kind in _PQ_KINDS:
+            # Analytic model: every scanned code costs code_m / d full distances, and the exact re-rank is
+            # charged for the candidates actually re-ranked (the re-rank depth). Bits do not enter the formula.
             work_equiv = distance_scoring_equivalent_work(
                 dimension=int(train.shape[1]),
                 exact_candidates=exact_rerank_work,
                 candidates_after_prefix=candidate_stats.mean,
-                pq_m=int(self.cfg.pq_m),
+                pq_m=code_m,
             )
         else:
             work_equiv = float(candidate_stats.mean)
@@ -582,7 +634,7 @@ class FaissBaseline:
         if isolated_mem is not None and "query_mem_delta_mb_isolated" in isolated_mem:
             query_mem_delta_mb = float(isolated_mem["query_mem_delta_mb_isolated"])
             query_mem_delta_mode = QUERY_MEM_MODE_ISOLATED
-        operating_point_id = f"{op_name.lower()}-{op_requested}"
+        operating_point_id = rerank_operating_point_id(op_name, op_requested, self.rerank_depth)
         metrics: dict[str, float | int | str | bool | None] = {
             "dataset": self.cfg.dataset,
             "method": self.name,
@@ -620,15 +672,18 @@ class FaissBaseline:
             "query_batch_size": BENCHMARK_BATCH_256,
             "candidates_before_prefilter": candidate_stats.mean,
             "candidates_after_prefilter": candidate_stats.mean,
-            "full_adc_candidates": candidate_stats.mean if self.index_kind == "ivfpq" else None,
+            "full_adc_candidates": candidate_stats.mean if self.index_kind in _PQ_KINDS else None,
+            "rerank_depth": (
+                int(self.rerank_depth or self.cfg.return_candidates_k) if self.exact_rerank_enabled else None
+            ),
             "exact_distance_candidates": (
-                exact_rerank_work if self.exact_rerank_enabled else (candidate_stats.mean if self.index_kind != "ivfpq" else 0.0)
+                exact_rerank_work if self.exact_rerank_enabled else (candidate_stats.mean if self.index_kind not in _PQ_KINDS else 0.0)
             ),
             "exact_rerank_count": exact_rerank_count,
             "exact_rerank_enabled": self.exact_rerank_enabled,
-            "pq_m": int(self.cfg.pq_m) if self.index_kind == "ivfpq" else None,
-            "pq_bits": int(self.cfg.pq_bits) if self.index_kind == "ivfpq" else None,
-            "prefix_m": 0 if self.index_kind == "ivfpq" else None,
+            "pq_m": code_m if self.index_kind in _PQ_KINDS else None,
+            "pq_bits": code_bits if self.index_kind in _PQ_KINDS else None,
+            "prefix_m": 0 if self.index_kind in _PQ_KINDS else None,
             "dimension": int(train.shape[1]),
             "distance_scoring_equivalent_work": work_equiv,
             "distance_scoring_equivalent_mode": "analytical_distance_scoring_equivalent",
@@ -675,8 +730,12 @@ class FaissBaseline:
         *,
         data_root: Path,
         operating_points: Iterable[int],
+        rerank_depths: Iterable[int] | None = None,
     ) -> list[dict[str, float | int | str | bool | None]]:
         points = tuple(int(value) for value in operating_points)
+        depths = tuple(int(d) for d in rerank_depths) if rerank_depths else (None,)
+        if depths != (None,) and not self.exact_rerank_enabled:
+            raise ValueError(f"{self.name} has no exact re-rank stage; rerank_depths do not apply")
         if not points:
             raise ValueError("operating_points must not be empty")
         self._write_config(exp_dir, operating_points=points)
@@ -684,19 +743,25 @@ class FaissBaseline:
         # Isolated RSS is invariant to nprobe/efSearch at this granularity and
         # is intentionally measured once from the immutable serialized index.
         isolated_mem = self._isolated_memory(exp_dir=exp_dir, data_root=data_root)
-        rows = [
-            self._evaluate(
-                build=build,
-                train=train,
-                queries=queries,
-                neighbors=neighbors,
-                exp_dir=exp_dir,
-                data_root=data_root,
-                operating_point=value,
-                isolated_mem=isolated_mem,
-            )
-            for value in points
-        ]
+        rows = []
+        try:
+            for value in points:
+                for depth in depths:
+                    self.rerank_depth = depth
+                    rows.append(
+                        self._evaluate(
+                            build=build,
+                            train=train,
+                            queries=queries,
+                            neighbors=neighbors,
+                            exp_dir=exp_dir,
+                            data_root=data_root,
+                            operating_point=value,
+                            isolated_mem=isolated_mem,
+                        )
+                    )
+        finally:
+            self.rerank_depth = None
         write_json(
             exp_dir / "timing_breakdown.json",
             {
@@ -801,6 +866,11 @@ class IvfPQR(FaissBaseline):
     index_kind = "ivfpq"
 
 
+class IvfPQFastScanR(FaissBaseline):
+    name = "IVFPQFS+R"
+    index_kind = "ivfpqfs"
+
+
 class Hnsw(FaissBaseline):
     name = "HNSW"
     index_kind = "hnsw"
@@ -815,6 +885,8 @@ def make_method(method: str, dataset: str, *, seed: int = 0) -> FaissBaseline:
         return IvfPQ(cfg)
     if method_key in {"IVFPQ+R", "IVFPQ_R"}:
         return IvfPQR(FaissConfig(dataset=dataset, index_seed=seed, return_candidates_k=256))
+    if method_key in {"IVFPQFS+R", "IVFPQFS_R"}:
+        return IvfPQFastScanR(FaissConfig(dataset=dataset, index_seed=seed, return_candidates_k=256))
     if method_key == "HNSW":
         return Hnsw(cfg)
     raise ValueError(f"Unsupported FAISS method: {method}")

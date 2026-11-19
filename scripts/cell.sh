@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
-root=$1 study=$2 ds=$3 method=$4 seed=$5 profile=$6 stamp=$7
+root=$1 study=$2 ds=$3 method=$4 seed=$5 profile=$6 stamp=$7 sweep=${8:-default}
 case "$profile" in
   lrivf) T=$THREADS_LRIVF ;; learned) T=$THREADS_LEARNED ;;
   classical) T=$THREADS_CLASSICAL ;; qps) T=$THREADS_QPS ;;
@@ -29,7 +29,7 @@ limit=()
 [[ "$method" == "NeuralLSH" ]] && limit=(timeout --signal=TERM --kill-after=5m "${NEURALLSH_TIMEOUT_H}h")
 start=$(date +%s)
 "${limit[@]}" nice -n "${NICE:-0}" "$PY" -u src/run_cell.py --campaign-root "$root" --study "$study" \
-  --dataset "$ds" --method "$method" --seed "$seed" --data-root "$DATA_ROOT" --stamp "$stamp" >"$log" 2>&1
+  --dataset "$ds" --method "$method" --seed "$seed" --data-root "$DATA_ROOT" --stamp "$stamp" --sweep-set "$sweep" >"$log" 2>&1
 rc=$?
 if [[ $rc -ne 0 ]]; then
   { echo "exit=$rc"; [[ $rc -eq 124 ]] && echo "TIMEOUT after ${NEURALLSH_TIMEOUT_H}h"; tail -n 60 "$log"; } >"$stamp.failed"

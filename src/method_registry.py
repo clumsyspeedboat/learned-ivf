@@ -546,6 +546,18 @@ _SPECS = (
         default_seed_count=3,
     ),
     MethodSpec(
+        "IVFPQFS+R",
+        "IVF-PQ FastScan+R",
+        "classical-ivf",
+        "fastscan-rerank",
+        50,
+        "#bf812d",
+        "P",
+        ("addon-v2",),
+        compressed=True,
+        exact_rerank=True,
+    ),
+    MethodSpec(
         "MRPT",
         "MRPT",
         "tree",

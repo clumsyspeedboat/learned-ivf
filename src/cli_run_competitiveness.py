@@ -66,10 +66,33 @@ _CLASSICAL_SWEEPS = {
     "IVF": (10, 20, 50, 100),
     "IVFPQ": (10, 20, 50, 100),
     "IVFPQ+R": (10, 20, 50, 100),
+    "IVFPQFS+R": (10, 20, 50, 100),
     # MRPT's own autotuner, one index grown without a target and subset per target recall@10
     # (percent). Its operating points are recall targets, not probe counts.
     "MRPT": (50, 70, 80, 90, 95, 99),
 }
+# Denser sweeps (run_cell --sweep-set dense); each default sweep is a subset.
+_DENSE_NPROBE = (3, 5, 7, 10, 14, 20, 30, 50, 100, 200)
+_DENSE_CLASSICAL_SWEEPS = {
+    "HNSW": (16, 32, 64, 128, 256, 512),
+    "IVF": _DENSE_NPROBE,
+    "IVFPQ+R": _DENSE_NPROBE,
+    "IVFPQFS+R": _DENSE_NPROBE,
+}
+# Exact re-rank depths swept at every nprobe of the dense sweep (search-time parameter, no rebuild).
+_DENSE_RERANK_DEPTHS = {"IVFPQ+R": (64, 128, 256, 512), "IVFPQFS+R": (64, 128, 256, 512)}
+
+
+def classical_sweep(method_id: str, sweep_set: str = "default") -> tuple[int, ...]:
+    if sweep_set == "dense" and method_id in _DENSE_CLASSICAL_SWEEPS:
+        return _DENSE_CLASSICAL_SWEEPS[method_id]
+    return _CLASSICAL_SWEEPS[method_id]
+
+
+def rerank_depths(method_id: str, sweep_set: str = "default") -> tuple[int, ...] | None:
+    return _DENSE_RERANK_DEPTHS.get(method_id) if sweep_set == "dense" else None
+
+
 _ROUTER_PROBE_SWEEP = tuple(
     {"operating_point_id": f"probe-{probe}", "probe_depth": probe}
     for probe in (5, 10, 20, 40)
@@ -152,7 +175,7 @@ def _make_method(method: str, dataset: str, *, seed: int):
         return Ivf(FaissConfig(dataset=dataset, index_seed=seed))
     if method_id == "IVFPQ":
         return IvfPQ(FaissConfig(dataset=dataset, index_seed=seed))
-    if method_id == "IVFPQ+R":
+    if method_id in {"IVFPQ+R", "IVFPQFS+R"}:
         return make_faiss_method(method_id, dataset, seed=seed)
     if method_id == "MRPT":
         from methods.mrpt_baseline import Mrpt
