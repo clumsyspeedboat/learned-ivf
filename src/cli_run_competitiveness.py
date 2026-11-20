@@ -45,6 +45,7 @@ _FINAL_ABLATION_IDS = (
     *_final_grid_ids(),
     "LIVF+PQ-Capped", "LIVF+PQ-AsTrained", "LIVF+PQ-RandomCopies", "LIVF+PQ-DistEntropy", "LIVF+PQ-RankAlloc050",
     "Recipe-NoCascade", "Recipe-RandomCopies", "Recipe-C10", "Recipe-C25", "Recipe-C50",
+    "Recipe-L512", "Recipe-L2048",
 )
 
 
@@ -53,6 +54,8 @@ def checkpoint_source(method_id: str) -> str:
     cells that use a router, otherwise the main L-IVF cell."""
     from method_registry import GRID_TRAINING_CELL, grid_uses_frozen_router
 
+    if method_id.startswith("Recipe-L"):  # the recipe at another list count runs on the same-size L-IVF cell
+        return f"LIVF+PQ-L{method_id[len('Recipe-L'):]}"
     if method_id.startswith("Grid-K-") and method_id != GRID_TRAINING_CELL and grid_uses_frozen_router(method_id):
         return GRID_TRAINING_CELL
     return "LIVF+PQ"
@@ -163,7 +166,7 @@ _DECOMPOSITION_METHODS = {
     "LIVF+PQ-NoCopiesSameLists", "LIVF+PQ-Repaired", "GeoRecipe+PQ",
     "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C10", "GeoRecipe+PQ-C25", "GeoRecipe+PQ-C50", "GeoRecipe+PQ-NoCascade", "Factorial-KMeansLists-MLP", "Factorial-LearnedLists-Centroid", "Factorial-LearnedLists-MLP", "LIVF+PQ-Tau050", "LIVF+PQ-Tau090", "LIVF+PQ-R2", "LIVF+PQ-R4",
 }
-_TRAINED_VARIANTS = {"LIVF+PQ-SoftmaxCE", "LIVF+PQ-Epochs60", "LIVF+PQ-Hidden1024"}
+_TRAINED_VARIANTS = {"LIVF+PQ-SoftmaxCE", "LIVF+PQ-Epochs60", "LIVF+PQ-Hidden1024", "LIVF+PQ-L512", "LIVF+PQ-L2048"}
 _QUERY_SWEEP_METHODS = {
     "BLISS", "NeuralLSH", "LIRA", "LIVF", "LIVF+PQ", "LIVF+PQ-CodesOnly",
     *_DECOMPOSITION_METHODS, *_TRAINED_VARIANTS,

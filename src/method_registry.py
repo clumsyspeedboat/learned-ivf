@@ -591,6 +591,7 @@ _GRID_WORDS = {
     "cent": "centroid routing", "mlp": "MLP routing",
     "fix": "fixed count", "adapt": "adaptive count",
 }
+FINAL_INDEX_SIZES = (512, 2048)
 GRID_L_IVF_CELL = ("L", "conf", "mlp", "adapt")  # = LIVF+PQ, not a grid id
 GRID_TRAINING_CELL = "Grid-K-conf-mlp-adapt"  # trains the frozen-lists router
 
@@ -664,6 +665,15 @@ def _final_specs() -> tuple[MethodSpec, ...]:
     for mid, name in FINAL_SINGLE_CHANGES_RECIPE:
         out.append(MethodSpec(mid, name, "recipe", "pq-cascade-recipe-change", order, "#a1d99b", "s",
                               ("final",), compressed=True, exact_rerank=True, default_seed_count=3))
+        order += 1
+    for size in FINAL_INDEX_SIZES:
+        out.append(MethodSpec(f"LIVF+PQ-L{size}", f"L-IVF, {size} lists", "index-size", "pq-cascade-size", order,
+                              "#bdbdbd", "^", ("final",), learned=True, compressed=True, exact_rerank=True,
+                              default_seed_count=3))
+        order += 1
+        out.append(MethodSpec(f"Recipe-L{size}", f"Geometric recipe, {size} lists", "index-size",
+                              "pq-cascade-size", order, "#bdbdbd", "s", ("final",), compressed=True,
+                              exact_rerank=True, default_seed_count=3))
         order += 1
     out.append(MethodSpec("ScaNN-NoSOAR", "ScaNN without SOAR", "classical-ivf", "tree-ah-reorder-nosoar", order,
                           "#c9a227", "h", ("final",), compressed=True, exact_rerank=True))

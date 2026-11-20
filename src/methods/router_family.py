@@ -3341,7 +3341,7 @@ class RouterFamily:
             )
         metric = self.cfg.metric
         adaptive_probing = self.cfg.probing_strategy == "entropy_adaptive"
-        m_cap = int(min(self.cfg.index_partitions, self.cfg.m_max)) if adaptive_probing else int(probe_depth)
+        m_cap = int(min(self.cfg.index_partitions, self.cfg.m_max if adaptive_probing else int(probe_depth)))
         if self.cfg.probe_allocation == "entropy_rank":
             m_cap = int(min(self.cfg.index_partitions, 3 * int(probe_depth)))
         if self.cfg.repetitions == 1 and self.cfg.min_reps <= 1:
@@ -4514,6 +4514,15 @@ FINAL_SINGLE_CHANGE_FROM_ADDON = {
     "Recipe-C25": "GeoRecipe+PQ-C25",
     "Recipe-C50": "GeoRecipe+PQ-C50",
 }
+INDEX_SIZES = (512, 2048)  # index-size replication: list counts besides the corpus default
+_SMOKE_INDEX_SIZES = {512: 32, 2048: 128}  # the 10k smoke corpora use these instead
+_SMOKE_CORPORA = {"glove10k", "sift10k"}
+
+
+def index_size_lists(dataset: str, nominal: int) -> int:
+    return _SMOKE_INDEX_SIZES[nominal] if dataset in _SMOKE_CORPORA else int(nominal)
+
+
 _RECIPE_RANDOM_COPIES = {"primary_assignment": "kmeans", "assignment_strategy": "random_geometric_budget_matched",
                          "query_routing": "kmeans_centroids"}
 
@@ -4622,6 +4631,11 @@ def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFam
                 replication_control="geometric_spill_budget_matched",
             )
         )
+    for _size in INDEX_SIZES:
+        if key == f"LIVF+PQ-L{_size}":  # own training at another list count
+            return RouterFamily(_make_livfpq_pq_config(
+                dataset=dataset, method=f"LIVF+PQ-L{_size}", seed=seed, prefilter=True,
+                overrides={"partitions": index_size_lists(dataset, _size)}))
     if key == "LIVF+PQ-RANDOMCOPIES":  # = LIVF+PQ-RandomReplicate (add-on), final name
         return RouterFamily(_make_livfpq_pq_config(
             dataset=dataset, method="LIVF+PQ-RandomCopies", seed=seed, prefilter=True,
@@ -4675,6 +4689,9 @@ def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFam
     }
     addon_variants.update(grid_variants())
     addon_variants["LIVF+PQ-ASTRAINED"] = ("LIVF+PQ-AsTrained", {"primary_assignment": "as_trained"}, False)
+    for _size in INDEX_SIZES:  # the recipe at another list count: its k-means is the same-size L-IVF cell's
+        addon_variants[f"RECIPE-L{_size}".upper()] = (
+            f"Recipe-L{_size}", {**_RECIPE, "partitions": index_size_lists(dataset, _size)}, True)
     addon_variants["RECIPE-RANDOMCOPIES"] = ("Recipe-RandomCopies", dict(_RECIPE_RANDOM_COPIES), True)
     for new_id, old_id in FINAL_SINGLE_CHANGE_FROM_ADDON.items():
         if old_id.upper() in addon_variants:
@@ -4790,6 +4807,10 @@ def _register_grid_behavior_fields() -> None:
     (the main L-IVF cell, or the frozen-lists cell for the k-means cells that use a router)."""
     main = make_router_method("LIVF+PQ", "glove10k").cfg
     frozen = make_router_method(GRID_TRAINING_CELL, "glove10k").cfg
+    for _size in INDEX_SIZES:
+        _size_main = make_router_method(f"LIVF+PQ-L{_size}", "glove10k").cfg
+        _ABLATION_BEHAVIOR_FIELDS[f"Recipe-L{_size}"] = _config_diff(
+            make_router_method(f"Recipe-L{_size}", "glove10k").cfg, _size_main)
     for cell in grid_cell_ids():
         source = frozen if (grid_uses_frozen_router(cell) and cell != GRID_TRAINING_CELL) else main
         _ABLATION_BEHAVIOR_FIELDS[cell] = _config_diff(make_router_method(cell, "glove10k").cfg, source)

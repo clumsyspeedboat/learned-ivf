@@ -169,3 +169,24 @@ def test_centroid_probe_signal_and_serving_scale(toy):
     bundle = type("B", (), {"router_train": x})()
     sample = rf._routing_entropy_sample(bundle, [toy[2]], geo, cfg)
     assert sample.shape == (2000,) and np.all(sample >= 0)
+
+
+def test_index_size_ids():
+    from method_registry import FINAL_INDEX_SIZES
+
+    assert FINAL_INDEX_SIZES == rf.INDEX_SIZES == (512, 2048)
+    for size in (512, 2048):
+        main = make_router_method(f"LIVF+PQ-L{size}", "glove", seed=0).cfg
+        rec = make_router_method(f"Recipe-L{size}", "glove", seed=0).cfg
+        assert main.index_partitions == rec.index_partitions == size
+        small = {512: 32, 2048: 128}[size]  # the 10k smoke corpora
+        assert make_router_method(f"LIVF+PQ-L{size}", "glove10k").cfg.index_partitions == small
+        assert make_router_method(f"Recipe-L{size}", "glove10k").cfg.index_partitions == small
+        assert main.assignment_strategy == "confidence_threshold" and main.method == f"LIVF+PQ-L{size}"
+        assert rec.primary_assignment == "kmeans" and rec.query_routing == "kmeans_centroids"
+        assert f"LIVF+PQ-L{size}" in runner._TRAINED_VARIANTS and f"Recipe-L{size}" in runner._CHECKPOINT_ABLATIONS
+        assert runner.checkpoint_source(f"Recipe-L{size}") == f"LIVF+PQ-L{size}"
+        assert "partitions" not in rf._ABLATION_BEHAVIOR_FIELDS[f"Recipe-L{size}"]
+        assert [p["probe_depth"] for p in runner._query_operating_points(f"Recipe-L{size}", "final")][-1] == 200
+        assert runner._query_operating_points(f"LIVF+PQ-L{size}", "final")[0]["operating_point_id"] == "adapt-1"
+        assert f"LIVF+PQ-L{size}" in METHODS and f"Recipe-L{size}" in METHODS

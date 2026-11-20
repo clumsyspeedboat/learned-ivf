@@ -14,6 +14,7 @@ from cli_run_competitiveness import (
     checkpoint_source,
     _CLASSICAL_SWEEPS,
     _QUERY_SWEEP_METHODS,
+    _TRAINED_VARIANTS,
     _make_method,
     classical_sweep,
     rerank_depths,
@@ -90,7 +91,7 @@ def _run(args: argparse.Namespace) -> int:
             repo_root=repo_root, data_root=data_root, dataset=X, method_id=source,
             requested_method=source, seed=K,
             config=_source_config(source, X, K, sweep_set),
-            study="competitiveness" if source == "LIVF+PQ" else "decomposition", operating_point_id="frontier",
+            study=_source_study(source), operating_point_id="frontier",
         )
         full_dir = experiment_cell_dir(exp_root, full)
         ok, why = validate_completed_cell(full_dir, full)
@@ -123,6 +124,13 @@ def _run(args: argparse.Namespace) -> int:
     mark_completed_cell(exp_dir, request, rows)
     _write_stamp(stamp, study, X, method_id, K, request, exp_dir, len(rows))
     return 0
+
+
+def _source_study(source_id: str) -> str:
+    """Study name the source cell was run under: the main cell, a trained variant, or a decomposition cell."""
+    if source_id == "LIVF+PQ":
+        return "competitiveness"
+    return "variants" if source_id in _TRAINED_VARIANTS else "decomposition"
 
 
 def _source_config(source_id: str, dataset: str, seed: int, sweep_set: str = "default") -> dict:
