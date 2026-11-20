@@ -79,6 +79,17 @@ DATASETS: dict[str, DatasetSpec] = {
         partitions=4_096,
         normalize=True,
     ),
+    "sift10k": DatasetSpec(  # derived from sift exactly as glove10k is derived from glove
+        key="sift10k",
+        ann_bench_name="sift-128-euclidean",
+        metric="l2",
+        dim=128,
+        indexed_size=10_000,
+        query_count=500,
+        eval_queries=500,
+        partitions=64,
+        normalize=False,
+    ),
     "glove10k": DatasetSpec(
         key="glove10k",
         ann_bench_name="glove-100-angular",
@@ -94,6 +105,8 @@ DATASETS: dict[str, DatasetSpec] = {
 
 PAPER_DATASETS = ("glove", "sift", "gist", "deep1m")
 SMOKE_DATASETS = ("glove10k",)
+# Small corpora derived from a paper corpus (first 10,000 vectors, 500 random queries).
+SMALL_CORPORA = {"glove10k": "glove", "sift10k": "sift"}
 
 INITIALIZATION_PROBES = (5, 10, 20, 40)
 

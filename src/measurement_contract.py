@@ -69,6 +69,7 @@ BALANCED_FIXED_PROBE_BY_DATASET = {
     "gist": 7,
     "deep1m": 7,
     "glove10k": 7,
+    "sift10k": 7,
 }
 
 

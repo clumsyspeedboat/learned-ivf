@@ -251,7 +251,7 @@ def dataset_fingerprint(dataset: str, data_root: Path) -> dict[str, object]:
     checkpoints impossible to reuse across a multi-seed campaign.
     """
     base = data_root.expanduser().resolve() / dataset
-    first = base / "train.npy" if dataset == "glove10k" else base / "SOURCE.sha256"
+    first = base / "train.npy" if dataset in ("glove10k", "sift10k") else base / "SOURCE.sha256"
     candidates = (
         first,
         base / "neighbors100.npy",

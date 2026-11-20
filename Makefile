@@ -3,6 +3,20 @@ SHELL := bash
 include config.mk
 CAMPAIGN ?= paper
 ROOT := $(RUNS_ROOT)/$(CAMPAIGN)
+# The final campaigns start only from the pre-registered commit: HEAD must be exactly the tag final-v1 and the working
+# tree clean. `make plan`, `dry-run`, `status` and the reports are not guarded; `run` and `all` are.
+ifneq ($(filter $(CAMPAIGN),final final-qps),)
+ifneq ($(filter run all,$(MAKECMDGOALS)),)
+FINAL_TAG := $(shell git describe --exact-match HEAD 2>/dev/null)
+FINAL_DIRTY := $(shell git status --porcelain 2>/dev/null)
+ifneq ($(FINAL_TAG),final-v1)
+$(error CAMPAIGN=$(CAMPAIGN) refused: HEAD is not exactly the tag final-v1 (git describe says '$(FINAL_TAG)'); nothing started)
+endif
+ifneq ($(strip $(FINAL_DIRTY)),)
+$(error CAMPAIGN=$(CAMPAIGN) refused: the working tree is not clean; nothing started)
+endif
+endif
+endif
 ST   := $(ROOT)/stamps
 export PY DATA_ROOT THREADS_LIVF THREADS_LEARNED THREADS_CLASSICAL THREADS_PREPARE THREADS_QPS NEURALLSH_TIMEOUT_H NICE
 export PATH := $(dir $(shell command -v $(PY))):$(PATH)

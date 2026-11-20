@@ -18,6 +18,10 @@ EXPECTED = {
     "addon-smoke": {"main": 2, "decomposition": 8},
     "addon2": {"main": 26, "decomposition": 108},
     "addon2-smoke": {"main": 5, "decomposition": 14},
+    # final: 96 main (L-IVF 12, six baselines 72, LIRA 10, Neural LSH 2) + 444 decomposition + 36 variants = 576
+    "final": {"main": 96, "decomposition": 444, "variants": 36},
+    "final-smoke": {"main": 18, "decomposition": 76, "variants": 8},
+    "final-qps": {"main": 54},
 }
 fails = 0
 
@@ -53,7 +57,7 @@ def main() -> None:
              "gist": "gist-960-euclidean.hdf5", "deep1m": "deep-image-96-angular.hdf5"}
     for ds in datasets:
         d = data / ds
-        if ds == "glove10k":
+        if ds in ("glove10k", "sift10k"):
             ok = (d / "train.npy").exists()
         else:
             src = d / "SOURCE.sha256"
@@ -90,21 +94,25 @@ def main() -> None:
         check(False, f"cli_run_competitiveness import: {exc}")
     # 5
     stamps = {r[5] for r in rows}
-    missing = [r[5] for r in rows if r[0] == "decomposition"
-               for dep in r[6].split(",") if dep.endswith(".done") and "/main/" in dep and dep not in stamps]
-    check(not missing, "every decomposition cell's checkpoint cell is in the plan")
+    missing = [r[5] for r in rows
+               for dep in r[6].split(",") if dep.endswith(".done") and "/prepare/" not in dep and dep not in stamps]
+    check(not missing, "every cell's checkpoint cell is in the plan")
     # 6
     jobs = int(os.environ.get("JOBS", "8"))
     th = {k: int(os.environ.get(k, "0")) for k in
           ("THREADS_LIVF", "THREADS_LEARNED", "THREADS_CLASSICAL", "THREADS_PREPARE", "THREADS_QPS")}
-    peak = jobs * max(th.values() or [0])
+    prof_threads = {"livf": "THREADS_LIVF", "learned": "THREADS_LEARNED", "classical": "THREADS_CLASSICAL",
+                    "qps": "THREADS_QPS"}
+    used = [th[prof_threads[p]] for p in {r[4] for r in rows} if p in prof_threads] or list(th.values())
+    peak = jobs * max(used + [0])  # the thread budget of the profiles this campaign actually uses
     print(f"[dry-run] INFO: {th} JOBS={jobs} peak threads={peak} nproc={os.cpu_count()}")
     if peak > (os.cpu_count() or 0):
         print("[dry-run] WARN: peak threads exceed nproc")
     # 7
     root.mkdir(parents=True, exist_ok=True)
     free_gb = shutil.disk_usage(root).free / 1e9
-    need = {"paper": 500, "smoke": 20, "qps": 20, "addon": 300, "addon-smoke": 20, "addon2": 400, "addon2-smoke": 20}[campaign]
+    need = {"paper": 500, "smoke": 20, "qps": 20, "addon": 300, "addon-smoke": 20, "addon2": 400, "addon2-smoke": 20,
+            "final": 600, "final-smoke": 20, "final-qps": 100}[campaign]
     print(f"[dry-run] {'OK' if free_gb >= need else 'WARN'}: free disk {free_gb:.0f} GB (want {need})")
     # 8
     done = sum(Path(r[5]).exists() for r in rows)

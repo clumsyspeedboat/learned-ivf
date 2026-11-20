@@ -11,7 +11,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from presets import DATASETS, PAPER_DATASETS
+from presets import DATASETS, PAPER_DATASETS, SMALL_CORPORA
 
 try:
     import faiss  # type: ignore
@@ -221,14 +221,17 @@ def download_file(url: str, dst: Path) -> Path:
 
 def download_ann_dataset(dataset: str, data_root: Path) -> Path:
     spec = DATASETS[dataset]
-    if dataset == "glove10k":
-        raise ValueError("glove10k is generated from glove")
+    if dataset in SMALL_CORPORA:
+        raise ValueError(f"{dataset} is generated from {SMALL_CORPORA[dataset]}")
     dst = data_root / spec.key / spec.hdf5_filename
     return download_file(spec.public_url, dst)
 
 
-def prepare_glove10k(data_root: Path, *, force: bool = False) -> Path:
-    out_dir = data_root / "glove10k"
+def prepare_small_corpus(dataset: str, data_root: Path, *, force: bool = False) -> Path:
+    """glove10k / sift10k: the first 10,000 vectors of the parent corpus and 500 of its queries (seeded)."""
+    parent = SMALL_CORPORA[dataset]
+    metric = DATASETS[dataset].metric
+    out_dir = data_root / dataset
     train_path = out_dir / "train.npy"
     query_path = out_dir / "queries.npy"
     gt_path = out_dir / "groundTruth.npy"
@@ -247,17 +250,17 @@ def prepare_glove10k(data_root: Path, *, force: bool = False) -> Path:
     ):
         return out_dir
 
-    glove_h5 = data_root / "glove" / DATASETS["glove"].hdf5_filename
-    if not glove_h5.exists():
-        raise FileNotFoundError(f"Missing {glove_h5}. Download glove first.")
+    parent_h5 = data_root / parent / DATASETS[parent].hdf5_filename
+    if not parent_h5.exists():
+        raise FileNotFoundError(f"Missing {parent_h5}. Download {parent} first.")
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    with h5py.File(glove_h5, "r") as handle:
+    with h5py.File(parent_h5, "r") as handle:
         full_train = np.array(handle["train"], dtype=np.float32)
         full_test = np.array(handle["test"], dtype=np.float32)
 
-    n_train = DATASETS["glove10k"].indexed_size
-    n_queries = DATASETS["glove10k"].query_count
+    n_train = DATASETS[dataset].indexed_size
+    n_queries = DATASETS[dataset].query_count
     k = 100
     seed = 0
 
@@ -268,21 +271,30 @@ def prepare_glove10k(data_root: Path, *, force: bool = False) -> Path:
     queries = full_test[q_idx]
 
     norms = np.linalg.norm(train, axis=1)
-    train_normed = train / norms[:, None]
-
-    gt = np.zeros((n_train, k), dtype=np.int32)
-    batch_size = 1000
-    kth = k - 1
-    for start in range(0, n_train, batch_size):
-        end = min(start + batch_size, n_train)
-        sims = train_normed[start:end] @ train_normed.T
-        for row_idx in range(start, end):
-            sims[row_idx - start, row_idx] = -1.0
-        gt[start:end] = _sorted_topk_ids(sims, k)
-
-    q_normed = queries / np.linalg.norm(queries, axis=1, keepdims=True)
-    q_sims = q_normed @ train_normed.T
-    neighbors100 = _sorted_topk_ids(q_sims, k)
+    if metric == "cosine":
+        train_normed = train / norms[:, None]
+        gt = np.zeros((n_train, k), dtype=np.int32)
+        batch_size = 1000
+        for start in range(0, n_train, batch_size):
+            end = min(start + batch_size, n_train)
+            sims = train_normed[start:end] @ train_normed.T
+            for row_idx in range(start, end):
+                sims[row_idx - start, row_idx] = -1.0
+            gt[start:end] = _sorted_topk_ids(sims, k)
+        q_normed = queries / np.linalg.norm(queries, axis=1, keepdims=True)
+        neighbors100 = _sorted_topk_ids(q_normed @ train_normed.T, k)
+    else:  # l2: the same procedure with negative squared distances as scores
+        sq = np.sum(train * train, axis=1)
+        gt = np.zeros((n_train, k), dtype=np.int32)
+        batch_size = 1000
+        for start in range(0, n_train, batch_size):
+            end = min(start + batch_size, n_train)
+            scores = -(sq[start:end, None] + sq[None, :] - 2.0 * (train[start:end] @ train.T))
+            for row_idx in range(start, end):
+                scores[row_idx - start, row_idx] = -np.inf
+            gt[start:end] = _sorted_topk_ids(scores, k)
+        q_sq = np.sum(queries * queries, axis=1)
+        neighbors100 = _sorted_topk_ids(-(q_sq[:, None] + sq[None, :] - 2.0 * (queries @ train.T)), k)
 
     _atomic_save_npy(train_path, train)
     _atomic_save_npy(query_path, queries)
@@ -299,6 +311,11 @@ def prepare_glove10k(data_root: Path, *, force: bool = False) -> Path:
     return out_dir
 
 
+
+def prepare_glove10k(data_root: Path, *, force: bool = False) -> Path:
+    return prepare_small_corpus("glove10k", data_root, force=force)
+
+
 def prepare_learned_dataset(
     dataset: str,
     data_root: Path,
@@ -312,8 +329,8 @@ def prepare_learned_dataset(
     data_root = data_root.expanduser().resolve()
     base = data_root / spec.key
 
-    if dataset == "glove10k":
-        return prepare_glove10k(data_root, force=force)
+    if dataset in SMALL_CORPORA:
+        return prepare_small_corpus(dataset, data_root, force=force)
 
     key = router_sample_key(dataset, max_samples=max_samples, seed=seed)
     target = base / "router" / key
@@ -476,8 +493,8 @@ def compute_full_corpus_labels(
 
     spec = DATASETS[dataset]
     data_root = Path(data_root).expanduser().resolve()
-    if dataset == "glove10k":  # the sample is the corpus; its groundTruth.npy is the full-corpus label file
-        return data_root / "glove10k" / "groundTruth.npy"
+    if dataset in SMALL_CORPORA:  # the sample is the corpus; its groundTruth.npy is the full-corpus label file
+        return data_root / dataset / "groundTruth.npy"
     sample_dir = prepare_learned_dataset(dataset, data_root, max_samples=max_samples, k=k, seed=seed)
     out, meta_path = sample_dir / FULL_LABEL_FILE, sample_dir / FULL_LABEL_META
     if out.exists() and meta_path.exists() and not force:
@@ -521,6 +538,18 @@ def compute_full_corpus_labels(
     return out
 
 
+def verify_full_labels(dataset: str, data_root: Path, *, seed: int, max_samples: int = 1_000_000) -> str:
+    """Check the label file against the sha256 recorded when it was computed; returns the digest."""
+    path, meta_path = full_label_paths(dataset, data_root, seed=seed, max_samples=max_samples)
+    if not path.exists() or not meta_path.exists():
+        raise FileNotFoundError(f"{path} missing: run `make labels` first")
+    recorded = json.loads(meta_path.read_text(encoding="utf-8"))["sha256"]
+    actual = _sha256_file(path)
+    if actual != recorded:
+        raise RuntimeError(f"{path}: sha256 {actual} differs from the recorded {recorded}")
+    return actual
+
+
 def load_full_labels(dataset: str, data_root: Path, *, seed: int, max_samples: int = 1_000_000) -> np.ndarray:
     path, meta_path = full_label_paths(dataset, data_root, seed=seed, max_samples=max_samples)
     if not path.exists() or not meta_path.exists():
@@ -549,8 +578,8 @@ def load_learned_dataset(
     spec = DATASETS[dataset]
     data_root = data_root.expanduser().resolve()
 
-    if dataset == "glove10k":
-        base = prepare_glove10k(data_root, force=force_prepare)
+    if dataset in SMALL_CORPORA:
+        base = prepare_small_corpus(dataset, data_root, force=force_prepare)
         router_train = np.load(base / "train.npy").astype(np.float32, copy=False)
         router_neighbors = np.load(base / "groundTruth.npy").astype(np.int32, copy=False)
         queries = np.load(base / "queries.npy").astype(np.float32, copy=False)
@@ -608,8 +637,8 @@ def load_search_dataset(
     spec = DATASETS[dataset]
     data_root = data_root.expanduser().resolve()
 
-    if dataset == "glove10k":
-        base = data_root / "glove10k"
+    if dataset in SMALL_CORPORA:
+        base = data_root / dataset
         train = np.load(base / "train.npy")
         queries = np.load(base / "queries.npy")
         neighbors = np.load(base / "neighbors100.npy")
@@ -649,8 +678,8 @@ def load_queries_only(dataset: str, data_root: Path, split: str = "test") -> np.
     spec = DATASETS[dataset]
     data_root = data_root.expanduser().resolve()
 
-    if dataset == "glove10k":
-        queries = np.load(data_root / "glove10k" / "queries.npy")
+    if dataset in SMALL_CORPORA:
+        queries = np.load(data_root / dataset / "queries.npy")
     else:
         h5_path = data_root / spec.key / spec.hdf5_filename
         if not h5_path.exists():
@@ -665,8 +694,8 @@ def load_queries_only(dataset: str, data_root: Path, split: str = "test") -> np.
 
 def convert_dataset(dataset: str, data_root: Path) -> Path:
     """Write queries.npy and neighbors100.npy for one dataset from its hdf5 (atomic)."""
-    if dataset == "glove10k":
-        return prepare_glove10k(data_root)
+    if dataset in SMALL_CORPORA:
+        return prepare_small_corpus(dataset, data_root)
     spec = DATASETS[dataset]
     h5_path = data_root / spec.key / spec.hdf5_filename
     if not h5_path.exists():
@@ -700,7 +729,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.list:
-        for key in ("glove", "sift", "gist", "deep1m", "glove10k"):
+        for key in ("glove", "sift", "gist", "deep1m", "glove10k", "sift10k"):
             spec = DATASETS[key]
             print(
                 f"{spec.key:8s} metric={spec.metric:6s} dim={spec.dim:4d} "
@@ -742,12 +771,12 @@ def main() -> None:
     if not args.download:
         for key in datasets:
             spec = DATASETS[key]
-            print(f"{key}: {spec.public_url if key != 'glove10k' else 'generated from glove'}")
+            print(f"{key}: {spec.public_url if key not in SMALL_CORPORA else 'generated from ' + SMALL_CORPORA[key]}")
         return
 
     for key in datasets:
-        if key == "glove10k":
-            out_dir = prepare_glove10k(data_root, force=args.force)
+        if key in SMALL_CORPORA:
+            out_dir = prepare_small_corpus(key, data_root, force=args.force)
             print(f"[datasets] ready: {out_dir}")
             continue
         dst = download_ann_dataset(key, data_root)
