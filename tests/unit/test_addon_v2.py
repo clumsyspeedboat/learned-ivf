@@ -249,7 +249,7 @@ def test_new_ids_are_registered_checkpoint_ablations():
 
 
 @pytest.mark.parametrize("campaign,count", [("addon", 112), ("addon-smoke", 10), ("paper", 176), ("smoke", 21), ("addon2", 134),
-                                            ("addon2-smoke", 19), ("qps", 60)])
+                                            ("addon2-smoke", 19), ("qps", 64)])
 def test_plan_cell_counts(tmp_path, campaign, count):
     import subprocess
     import sys

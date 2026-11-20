@@ -33,22 +33,22 @@ build:     ## cmake configure+build; copy the .so to src/; mark the build done
 $(ST)/build.done:
 	@$(BUILD_CMDS)
 test: build ## run the unit tests
-	PYTHONPATH=src:build/pydeps OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 TF_NUM_INTRAOP_THREADS=2 TF_NUM_INTEROP_THREADS=1 CUDA_VISIBLE_DEVICES= nice -n $(NICE) $(PY) -m pytest -q
+	PYTHONPATH=src:build/pydeps:build/pydeps-scann OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 TF_NUM_INTRAOP_THREADS=2 TF_NUM_INTEROP_THREADS=1 CUDA_VISIBLE_DEVICES= nice -n $(NICE) $(PY) -m pytest -q
 plan:      ## write the cell plan for CAMPAIGN
 	@$(PY) pipeline/plan.py --campaign $(CAMPAIGN) --runs-root $(RUNS_ROOT) $(if $(SKIP_FAILED),--skip-failed)
 prepare:   ## router samples are prepared as dependencies of the cells; run `make run`
 	@echo "router samples are prepared by the prepare stamps of the plan"
 dry-run: plan ## run nothing; check that the plan can start
-	@PYTHONPATH=src:build/pydeps $(PY) pipeline/dry_run.py --campaign-root $(ROOT) --data-root $(DATA_ROOT)
+	@PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) pipeline/dry_run.py --campaign-root $(ROOT) --data-root $(DATA_ROOT)
 	@n=$$($(MAKE) -n -f Makefile -f $(ROOT)/plan/cells.mk CAMPAIGN=$(CAMPAIGN) cells | grep -c "scripts/cell.sh"); echo "[dry-run] cells make would run: $$n"
 run: plan  ## run all pending cells (resumable); exit nonzero if any cell failed
 	@rc=0; $(MAKE) -k -j$(JOBS) -f Makefile -f $(ROOT)/plan/cells.mk CAMPAIGN=$(CAMPAIGN) cells || rc=$$?; $(MAKE) status CAMPAIGN=$(CAMPAIGN); exit $$rc
 report:    ## collect, test hypotheses, draw figures
-	PYTHONPATH=src:build/pydeps $(PY) report/run_all.py --campaign-root $(ROOT) --data-root $(DATA_ROOT)
+	PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/run_all.py --campaign-root $(ROOT) --data-root $(DATA_ROOT)
 addon-report: ## collect and write the add-on hypotheses, list statistics and checks (PAPER_ROOT overrides the paper campaign)
-	PYTHONPATH=src:build/pydeps $(PY) report/collect.py --campaign-root $(ROOT) --data-root $(DATA_ROOT) && PYTHONPATH=src:build/pydeps $(PY) report/addon_report.py --campaign-root $(ROOT) --paper-root $(or $(PAPER_ROOT),$(RUNS_ROOT)/paper)
+	PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/collect.py --campaign-root $(ROOT) --data-root $(DATA_ROOT) && PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/addon_report.py --campaign-root $(ROOT) --paper-root $(or $(PAPER_ROOT),$(RUNS_ROOT)/paper)
 addon2-report: ## add-on 2 report and checks (ADDON_ROOT / PAPER_ROOT override the reference campaigns)
-	PYTHONPATH=src:build/pydeps $(PY) report/collect.py --campaign-root $(ROOT) --data-root $(DATA_ROOT) && PYTHONPATH=src:build/pydeps $(PY) report/addon2_report.py --campaign-root $(ROOT) --addon-root $(or $(ADDON_ROOT),$(RUNS_ROOT)/addon) --paper-root $(or $(PAPER_ROOT),$(RUNS_ROOT)/paper)
+	PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/collect.py --campaign-root $(ROOT) --data-root $(DATA_ROOT) && PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/addon2_report.py --campaign-root $(ROOT) --addon-root $(or $(ADDON_ROOT),$(RUNS_ROOT)/addon) --paper-root $(or $(PAPER_ROOT),$(RUNS_ROOT)/paper)
 status:    ## done/failed/pending per method
 	@$(PY) pipeline/status.py --campaign-root $(ROOT)
 compare:   ## needs REF=<file>: compare with an earlier campaign

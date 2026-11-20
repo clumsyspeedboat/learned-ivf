@@ -25,7 +25,7 @@ ADDON_DECOMPOSITION = [
 ]
 QPS_METHODS = ["HNSW", "IVF", "IVFPQ", "IVFPQ+R", "MRPT", "BLISS", "LRIVF", "LRIVF+PQ",
                "LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-Repaired", "GeoRecipe+PQ",
-               "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C25", "IVFPQFS+R", "Factorial-KMeansLists-MLP"]
+               "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C25", "IVFPQFS+R", "Factorial-KMeansLists-MLP", "ScaNN"]
 # QPS cells of checkpoint ablations depend on the qps campaign's own LRIVF+PQ cell.
 QPS_CHECKPOINT_METHODS = ("LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-Repaired", "GeoRecipe+PQ",
                           "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C25", "Factorial-KMeansLists-MLP")

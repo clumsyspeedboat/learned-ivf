@@ -13,7 +13,7 @@ REPO = Path(__file__).resolve().parents[1]
 EXPECTED = {
     "smoke": {"main": 10, "decomposition": 8, "variants": 3},
     "paper": {"main": 64, "decomposition": 96, "variants": 16},
-    "qps": {"main": 60},
+    "qps": {"main": 64},
     "addon": {"main": 16, "decomposition": 96},
     "addon-smoke": {"main": 2, "decomposition": 8},
     "addon2": {"main": 26, "decomposition": 108},
@@ -63,6 +63,7 @@ def main() -> None:
     # 3
     sys.path.insert(0, str(REPO / "src"))
     sys.path.insert(0, str(REPO / "build" / "pydeps"))
+    sys.path.insert(0, str(REPO / "build" / "pydeps-scann"))
     try:
         import lrivfpq_native  # noqa: F401
         check(bool(glob.glob(str(REPO / "src" / "lrivfpq_native*.so"))), "native module imports")

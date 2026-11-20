@@ -11,7 +11,7 @@ export OMP_NUM_THREADS=$T OPENBLAS_NUM_THREADS=$T MKL_NUM_THREADS=$T NUMBA_NUM_T
        LRIVF_SERVING_THREADS=$T LRIVF_TRAINING_THREADS=$T \
        OMP_DYNAMIC=FALSE MKL_DYNAMIC=FALSE OMP_WAIT_POLICY=PASSIVE GOMP_SPINCOUNT=0 \
        MALLOC_ARENA_MAX=2 CUDA_VISIBLE_DEVICES="" LRIVF_NO_PREPARE=1 \
-       PYTHONPATH="src:build/pydeps"
+       PYTHONPATH="src:build/pydeps:build/pydeps-scann"
 unset LRIVF_RUNTIME_ENVIRONMENT_FINGERPRINT
 slug=$(basename "$(dirname "$stamp")")
 log="$root/logs/cells/$study/$ds/$slug-seed$seed.log"

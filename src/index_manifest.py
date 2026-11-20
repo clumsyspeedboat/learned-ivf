@@ -52,6 +52,7 @@ _COMPONENT_PREFIXES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("models",), "models"),
     (("staging", "lookups"), "lookups"),
     (("staging", "lira_inner_indexes"), "lira_inner_indexes"),
+    (("staging", "scann"), "scann_index"),  # serialized searcher; includes the vectors it re-ranks with
     (("data",), "lira_data"),
 )
 

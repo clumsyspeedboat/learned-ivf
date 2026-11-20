@@ -567,6 +567,18 @@ _SPECS = (
         "<",
         ("addon-baseline",),
     ),
+    MethodSpec(
+        "ScaNN",
+        "ScaNN",
+        "classical-ivf",
+        "tree-ah-reorder",
+        55,
+        "#8c6d31",
+        "h",
+        ("addon-v2",),
+        compressed=True,
+        exact_rerank=True,
+    ),
 )
 
 
