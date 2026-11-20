@@ -15,24 +15,24 @@ from collect import load_rows, num  # noqa: E402
 
 DATASETS = ["glove", "sift", "gist", "deep1m", "glove10k"]
 LABEL = {"glove": "GloVe-1.2M", "sift": "SIFT-1M", "gist": "GIST-1M", "deep1m": "Deep-10M", "glove10k": "GloVe-10K"}
-PQ = "LRIVF+PQ"
+PQ = "LIVF+PQ"
 # (id, claim, A, B)
 HYPS = [
-    ("H1", "Learned routing does not reduce work over k-means routing", "LRIVF", "IVF"),
-    ("H3", "The cascade cuts work at equal recall", PQ, "LRIVF+PQ-NoCascade"),
-    ("H4", "Copies raise recall at equal work", PQ, "LRIVF+PQ-NoMultiAssign"),
-    ("H5a", "Router confidence picks better points than chance", PQ, "LRIVF+PQ-RandomReplicate"),
-    ("H5b", "Geometric spilling beats router-confidence copying", "LRIVF+PQ-GeoSpillReplicate", PQ),
+    ("H1", "Learned routing does not reduce work over k-means routing", "LIVF", "IVF"),
+    ("H3", "The cascade cuts work at equal recall", PQ, "LIVF+PQ-NoCascade"),
+    ("H4", "Copies raise recall at equal work", PQ, "LIVF+PQ-NoMultiAssign"),
+    ("H5a", "Router confidence picks better points than chance", PQ, "LIVF+PQ-RandomReplicate"),
+    ("H5b", "Geometric spilling beats router-confidence copying", "LIVF+PQ-GeoSpillReplicate", PQ),
     ("H5c", "Balance alone (load-aware) competes with router confidence (no direction)",
-     "LRIVF+PQ-LoadAwareReplicate", PQ),
-    ("H6", "Router entropy is a better probe signal than geometric entropy", PQ, "LRIVF+PQ-GeoEntropyProbe"),
-    ("H7", "Entropy-adaptive probing beats fixed probing", PQ, "LRIVF+PQ-FixedProbe"),
-    ("H8", "BCE training beats softmax cross-entropy", PQ, "LRIVF+PQ-SoftmaxCE"),
-    ("H9a", "Router is not under-trained (60 epochs vs 20)", "LRIVF+PQ-Epochs60", PQ),
-    ("H9b", "Router is not under-sized (1024 vs 512 hidden)", "LRIVF+PQ-Hidden1024", PQ),
-    ("H10a", "Hybrid vs IVF-PQ+R (descriptive)", "LRIVF+PQ-GeoSpillReplicate", "IVFPQ+R"),
-    ("H10b", "Hybrid vs HNSW (descriptive)", "LRIVF+PQ-GeoSpillReplicate", "HNSW"),
-    ("H10c", "Hybrid vs IVF (descriptive)", "LRIVF+PQ-GeoSpillReplicate", "IVF"),
+     "LIVF+PQ-LoadAwareReplicate", PQ),
+    ("H6", "Router entropy is a better probe signal than geometric entropy", PQ, "LIVF+PQ-GeoEntropyProbe"),
+    ("H7", "Entropy-adaptive probing beats fixed probing", PQ, "LIVF+PQ-FixedProbe"),
+    ("H8", "BCE training beats softmax cross-entropy", PQ, "LIVF+PQ-SoftmaxCE"),
+    ("H9a", "Router is not under-trained (60 epochs vs 20)", "LIVF+PQ-Epochs60", PQ),
+    ("H9b", "Router is not under-sized (1024 vs 512 hidden)", "LIVF+PQ-Hidden1024", PQ),
+    ("H10a", "Hybrid vs IVF-PQ+R (descriptive)", "LIVF+PQ-GeoSpillReplicate", "IVFPQ+R"),
+    ("H10b", "Hybrid vs HNSW (descriptive)", "LIVF+PQ-GeoSpillReplicate", "HNSW"),
+    ("H10c", "Hybrid vs IVF (descriptive)", "LIVF+PQ-GeoSpillReplicate", "IVF"),
 ]
 
 
@@ -128,19 +128,19 @@ def checks(root, rows):
     bad = []
     seen = 0
     for (ds, m, s), v in rep.items():
-        if m in ("LRIVF+PQ-RandomReplicate", "LRIVF+PQ-LoadAwareReplicate", "LRIVF+PQ-GeoSpillReplicate"):
+        if m in ("LIVF+PQ-RandomReplicate", "LIVF+PQ-LoadAwareReplicate", "LIVF+PQ-GeoSpillReplicate"):
             ref = rep.get((ds, PQ, s))
             seen += 1
             if ref is None or v is None or v != ref:
                 bad.append(f"{ds}/{m}/seed{s}: {v} vs {ref}")
-    res.append(("2 copy budget matched to LRIVF+PQ", not bad and seen > 0, "; ".join(bad[:5])))
+    res.append(("2 copy budget matched to LIVF+PQ", not bad and seen > 0, "; ".join(bad[:5])))
     # 3
     pr = {}
     for r in rows:
         pr[(r["dataset"], r["method_id"], r["seed"], r["operating_point_id"])] = num(r["avg_probe_count"])
     bad, seen = [], 0
     for (ds, m, s, op), v in pr.items():
-        if m != "LRIVF+PQ-GeoEntropyProbe":
+        if m != "LIVF+PQ-GeoEntropyProbe":
             continue
         ref = pr.get((ds, PQ, s, op))
         seen += 1
@@ -177,7 +177,7 @@ def checks(root, rows):
             continue
         if src != main_dirs.get((r["dataset"], r["seed"])):
             bad.append(f"{r['dataset']}/{r['method_id']}/seed{r['seed']}: {src}")
-    res.append(("5 decomposition lineage names the main LRIVF+PQ cell", not bad and seen > 0, "; ".join(bad[:5])))
+    res.append(("5 decomposition lineage names the main LIVF+PQ cell", not bad and seen > 0, "; ".join(bad[:5])))
     return res
 
 

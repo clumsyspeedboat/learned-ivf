@@ -12,7 +12,7 @@ from artifacts import write_json
 from cli_run_competitiveness import _validate_checkpoint_compatibility
 from method_registry import (
     COMPETITIVENESS_METHODS,
-    LRIVFPQ_ABLATION_VARIANTS,
+    LIVFPQ_ABLATION_VARIANTS,
     METHODS,
     canonical_method_id,
 )
@@ -167,25 +167,25 @@ def test_ivf_candidate_accounting_ignores_quantizer_padding() -> None:
 
 
 def test_release_method_surface_has_one_identity_for_every_final_variant() -> None:
-    assert set(LRIVFPQ_ABLATION_VARIANTS) == {
-        "LRIVF+PQ-NoMultiAssign",
-        "LRIVF+PQ-FixedProbe",
-        "LRIVF+PQ-NoCascade",
-        "LRIVF+PQ-StandardCodes",
+    assert set(LIVFPQ_ABLATION_VARIANTS) == {
+        "LIVF+PQ-NoMultiAssign",
+        "LIVF+PQ-FixedProbe",
+        "LIVF+PQ-NoCascade",
+        "LIVF+PQ-StandardCodes",
     }
     with pytest.raises(ValueError):
-        canonical_method_id("LRIVF-PQ")
-    assert METHODS["LRIVF"].display_name == "LR-IVF (exact)"
-    assert METHODS["LRIVF+PQ"].display_name == "LR-IVF"
-    assert METHODS["LRIVF"].family == "lrivf"
-    assert METHODS["LRIVF+PQ"].family == "lrivfpq"
+        canonical_method_id("LIVF-PQ")
+    assert METHODS["LIVF"].display_name == "L-IVF (exact)"
+    assert METHODS["LIVF+PQ"].display_name == "L-IVF"
+    assert METHODS["LIVF"].family == "livf"
+    assert METHODS["LIVF+PQ"].family == "livfpq"
     assert METHODS["IVFPQ"].requires_full_vectors is False
     assert METHODS["IVFPQ+R"].requires_full_vectors is True
-    assert METHODS["LRIVF+PQ"].requires_full_vectors is True
-    assert METHODS["LRIVF+PQ-CodesOnly"].requires_full_vectors is False
-    assert METHODS["LRIVF+PQ-CodesOnly"].exact_rerank is False
-    assert "LRIVF+PQ-CodesOnly" in COMPETITIVENESS_METHODS
-    for method_id in (*COMPETITIVENESS_METHODS, *LRIVFPQ_ABLATION_VARIANTS):
+    assert METHODS["LIVF+PQ"].requires_full_vectors is True
+    assert METHODS["LIVF+PQ-CodesOnly"].requires_full_vectors is False
+    assert METHODS["LIVF+PQ-CodesOnly"].exact_rerank is False
+    assert "LIVF+PQ-CodesOnly" in COMPETITIVENESS_METHODS
+    for method_id in (*COMPETITIVENESS_METHODS, *LIVFPQ_ABLATION_VARIANTS):
         spec = METHODS[method_id]
         assert spec.display_name
         assert spec.serving_mode
@@ -194,11 +194,11 @@ def test_release_method_surface_has_one_identity_for_every_final_variant() -> No
 
 
 def test_each_causal_ablation_changes_only_its_declared_surface() -> None:
-    full = make_router_method("LRIVF+PQ", "sift", seed=2).cfg
-    no_multi = make_router_method("LRIVF+PQ-NoMultiAssign", "sift", seed=2).cfg
-    fixed = make_router_method("LRIVF+PQ-FixedProbe", "sift", seed=2).cfg
-    no_cascade = make_router_method("LRIVF+PQ-NoCascade", "sift", seed=2).cfg
-    standard = make_router_method("LRIVF+PQ-StandardCodes", "sift", seed=2).cfg
+    full = make_router_method("LIVF+PQ", "sift", seed=2).cfg
+    no_multi = make_router_method("LIVF+PQ-NoMultiAssign", "sift", seed=2).cfg
+    fixed = make_router_method("LIVF+PQ-FixedProbe", "sift", seed=2).cfg
+    no_cascade = make_router_method("LIVF+PQ-NoCascade", "sift", seed=2).cfg
+    standard = make_router_method("LIVF+PQ-StandardCodes", "sift", seed=2).cfg
 
     assert no_multi.assignment_strategy == "single"
     assert no_multi.max_assignments == 1
@@ -217,7 +217,7 @@ def test_each_causal_ablation_changes_only_its_declared_surface() -> None:
 
 
 def test_checkpoint_resolution_preserves_one_causal_ablation_axis() -> None:
-    full = make_router_method("LRIVF+PQ", "gist", seed=1).cfg
+    full = make_router_method("LIVF+PQ", "gist", seed=1).cfg
     source = json.loads(json.dumps({
         **full.__dict__,
         "pq_m": 96,
@@ -227,10 +227,10 @@ def test_checkpoint_resolution_preserves_one_causal_ablation_axis() -> None:
         "adaptive_keep_max_fraction": 0.91,
     }))
     for method in (
-        "LRIVF+PQ-NoMultiAssign",
-        "LRIVF+PQ-FixedProbe",
-        "LRIVF+PQ-NoCascade",
-        "LRIVF+PQ-StandardCodes",
+        "LIVF+PQ-NoMultiAssign",
+        "LIVF+PQ-FixedProbe",
+        "LIVF+PQ-NoCascade",
+        "LIVF+PQ-StandardCodes",
     ):
         resolved = _resolve_ablation_from_checkpoint(
             make_router_method(method, "gist", seed=1).cfg,
@@ -240,7 +240,7 @@ def test_checkpoint_resolution_preserves_one_causal_ablation_axis() -> None:
         assert contract["status"] == "validated"
         assert resolved.adaptive_keep_min_fraction == pytest.approx(0.41)
         assert resolved.adaptive_keep_max_fraction == pytest.approx(0.91)
-        if method == "LRIVF+PQ-StandardCodes":
+        if method == "LIVF+PQ-StandardCodes":
             assert (resolved.pq_m, resolved.pq_bits) == (16, 8)
         else:
             assert (resolved.pq_m, resolved.pq_bits) == (96, 6)
@@ -349,7 +349,7 @@ def test_every_checkpoint_sharing_method_accepts_the_checkpoint_kwarg() -> None:
     """Guard the wrapper signatures the campaign actually calls.
 
     ``cli_run_competitiveness`` injects ``router_checkpoint_dir`` for every
-    method in these sets. A public wrapper that forwards to ``_LRIVFVariant``
+    method in these sets. A public wrapper that forwards to ``_LIVFVariant``
     but omits the parameter raises ``TypeError`` only once the campaign reaches
     that cell -- hours or days in. The method list is derived from the CLI's own
     sets so a newly added checkpoint-sharing method cannot escape this check.

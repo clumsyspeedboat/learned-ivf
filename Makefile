@@ -4,17 +4,17 @@ include config.mk
 CAMPAIGN ?= paper
 ROOT := $(RUNS_ROOT)/$(CAMPAIGN)
 ST   := $(ROOT)/stamps
-export PY DATA_ROOT THREADS_LRIVF THREADS_LEARNED THREADS_CLASSICAL THREADS_PREPARE THREADS_QPS NEURALLSH_TIMEOUT_H NICE
+export PY DATA_ROOT THREADS_LIVF THREADS_LEARNED THREADS_CLASSICAL THREADS_PREPARE THREADS_QPS NEURALLSH_TIMEOUT_H NICE
 export PATH := $(dir $(shell command -v $(PY))):$(PATH)
 # Code identity, frozen per make invocation: run_contract refuses to run if src/ changes mid-run.
-export LRIVF_RUNTIME_FINGERPRINT := $(shell PYTHONPATH=src $(PY) -c 'from pathlib import Path; from run_contract import runtime_source_manifest; print(runtime_source_manifest(Path(".").resolve())["fingerprint"])')
-unexport LRIVF_RUNTIME_ENVIRONMENT_FINGERPRINT
+export LIVF_RUNTIME_FINGERPRINT := $(shell PYTHONPATH=src $(PY) -c 'from pathlib import Path; from run_contract import runtime_source_manifest; print(runtime_source_manifest(Path(".").resolve())["fingerprint"])')
+unexport LIVF_RUNTIME_ENVIRONMENT_FINGERPRINT
 .PHONY: help env deps data build test plan prepare dry-run run report addon-report addon2-report status compare smoke qps all
 
 define BUILD_CMDS
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLRIVFPQ_NATIVE_ARCH=native -DPython_EXECUTABLE=$$(command -v $(PY)) -Dpybind11_DIR=$$($(PY) -m pybind11 --cmakedir)
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLIVFPQ_NATIVE_ARCH=native -DPython_EXECUTABLE=$$(command -v $(PY)) -Dpybind11_DIR=$$($(PY) -m pybind11 --cmakedir)
 cmake --build build -j 4
-cp build/lrivfpq_native*.so src/
+cp build/livfpq_native*.so src/
 mkdir -p $(ST) && touch $(ST)/build.done
 endef
 

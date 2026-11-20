@@ -25,7 +25,7 @@ Use `SKIP_FAILED=1` with `make plan` to leave failed cells out of the next run.
 
 `<stamp>.failed` holds the exit code and the last 60 log lines. Exit 1 is an error. Exit 2 is a
 stale or corrupt cell: its experiment directory has a `RUN_DONE.json` that no longer matches the
-code or data. It is never deleted automatically; look at it first. Exit 3 means the main LR-IVF
+code or data. It is never deleted automatically; look at it first. Exit 3 means the main L-IVF
 cell that a decomposition cell needs is missing. Exit 124 is a NeuralLSH timeout.
 
 ## JOBS and threads

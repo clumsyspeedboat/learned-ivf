@@ -1,3 +1,3 @@
-add_executable(lrivfpq_core_tests test_core.cpp)
-target_link_libraries(lrivfpq_core_tests PRIVATE lrivfpq_serving)
-add_test(NAME lrivfpq_core_tests COMMAND lrivfpq_core_tests)
+add_executable(livfpq_core_tests test_core.cpp)
+target_link_libraries(livfpq_core_tests PRIVATE livfpq_serving)
+add_test(NAME livfpq_core_tests COMMAND livfpq_core_tests)

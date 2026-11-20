@@ -1,13 +1,13 @@
-#include "lrivfpq/adc.hpp"
+#include "livfpq/adc.hpp"
 
 #include <cstddef>
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
 
-#include "lrivfpq/format.hpp"
+#include "livfpq/format.hpp"
 
-namespace lrivfpq {
+namespace livfpq {
 
 CandidateTables build_candidate_tables(
         const float* query_data,
@@ -163,4 +163,4 @@ std::vector<float> adc_score_rows(
     return out;
 }
 
-}  // namespace lrivfpq
+}  // namespace livfpq

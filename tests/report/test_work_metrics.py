@@ -9,7 +9,7 @@ import hypotheses as hy  # noqa: E402
 
 def test_cascade_row_has_three_distinct_work_columns():
     row = {"avg_computations": 100.0, "distance_scoring_equivalent_work": 40.0, "candidates_before_prefilter": 250.0}
-    assert collect.work_columns("LRIVF+PQ", row) == {
+    assert collect.work_columns("LIVF+PQ", row) == {
         "work_scoring_equivalent": 40.0, "work_postings": 250.0, "work_reported": 100.0}
 
 

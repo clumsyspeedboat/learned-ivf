@@ -20,11 +20,11 @@ from hypotheses import LABEL, METRIC_COL, METRIC_LABEL, PQ, build_curves, pairs 
 from method_registry import METHODS  # noqa: E402
 
 ORDER = ["glove", "sift", "gist", "deep1m", "glove10k"]
-MAIN = ["HNSW", "IVF", "IVFPQ", "IVFPQ+R", "MRPT", "BLISS", "NeuralLSH", "LIRA", "LRIVF", PQ]
-COPY = [PQ, "LRIVF+PQ-RandomReplicate", "LRIVF+PQ-LoadAwareReplicate", "LRIVF+PQ-GeoSpillReplicate",
-        "LRIVF+PQ-NoMultiAssign"]
-PROBE = [PQ, "LRIVF+PQ-GeoEntropyProbe", "LRIVF+PQ-FixedProbe"]
-LOSS = [PQ, "LRIVF+PQ-SoftmaxCE", "LRIVF+PQ-Epochs60", "LRIVF+PQ-Hidden1024"]
+MAIN = ["HNSW", "IVF", "IVFPQ", "IVFPQ+R", "MRPT", "BLISS", "NeuralLSH", "LIRA", "LIVF", PQ]
+COPY = [PQ, "LIVF+PQ-RandomReplicate", "LIVF+PQ-LoadAwareReplicate", "LIVF+PQ-GeoSpillReplicate",
+        "LIVF+PQ-NoMultiAssign"]
+PROBE = [PQ, "LIVF+PQ-GeoEntropyProbe", "LIVF+PQ-FixedProbe"]
+LOSS = [PQ, "LIVF+PQ-SoftmaxCE", "LIVF+PQ-Epochs60", "LIVF+PQ-Hidden1024"]
 W, H = 7, 4.5
 
 
@@ -116,10 +116,10 @@ def main() -> None:
     fig_methods(rows, out, "F4_copy_rules", COPY, wcol, wlabel, written)
     fig_methods(rows, out, "F5_probe_signal", PROBE, wcol, wlabel, written)
     fig_methods(rows, out, "F6_loss_and_sensitivity", LOSS, wcol, wlabel, written)
-    # F7: WR@0.90 of each w/o variant vs LRIVF+PQ
+    # F7: WR@0.90 of each w/o variant vs LIVF+PQ
     curves = build_curves(rows, wcol)
     dss = datasets_in(rows)
-    wo = ["LRIVF+PQ-NoMultiAssign", "LRIVF+PQ-NoCascade", "LRIVF+PQ-FixedProbe", "LRIVF+PQ-StandardCodes"]
+    wo = ["LIVF+PQ-NoMultiAssign", "LIVF+PQ-NoCascade", "LIVF+PQ-FixedProbe", "LIVF+PQ-StandardCodes"]
     fig, axes = facets(dss)
     for ax, ds in zip(axes, dss):
         vals = []
@@ -133,7 +133,7 @@ def main() -> None:
         ax.set_xticks(range(len(wo)))
         ax.set_xticklabels([name(m) for m in wo], rotation=60, ha="right", fontsize=5)
         ax.set_title(LABEL[ds], fontsize=8)
-        ax.set_ylabel("work at 0.90 recall vs LR-IVF", fontsize=6)
+        ax.set_ylabel("work at 0.90 recall vs L-IVF", fontsize=6)
     save(fig, out, "F7_ablation_bars", written)
     # F8: list balance
     lb = out / "list_balance.csv"

@@ -7,9 +7,9 @@
 #include <cstdint>
 #include <vector>
 
-#include "lrivfpq/types.hpp"
+#include "livfpq/types.hpp"
 
-namespace lrivfpq {
+namespace livfpq {
 
 /**
  * @brief Deduplicate a gathered candidate id stream under the shared candidate
@@ -86,4 +86,4 @@ std::vector<std::int32_t> collect_candidates_all(
         int min_reps,
         int buffer);
 
-}  // namespace lrivfpq
+}  // namespace livfpq

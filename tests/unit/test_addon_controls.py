@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from method_registry import (
-    LRIVFPQ_ABLATION_VARIANTS,
+    LIVFPQ_ABLATION_VARIANTS,
     ADDON_ABLATION_METHODS,
     ADDON_BASELINES,
     ADDON_LOSS_VARIANTS,
@@ -123,15 +123,15 @@ def test_control_requires_multi_assignment():
 
 @pytest.mark.parametrize(
     "method,strategy",
-    [("LRIVF+PQ-RandomReplicate", "random_budget_matched"),
-     ("LRIVF+PQ-LoadAwareReplicate", "load_aware_budget_matched"),
-     ("LRIVF+PQ-GeoSpillReplicate", "geometric_spill_budget_matched")],
+    [("LIVF+PQ-RandomReplicate", "random_budget_matched"),
+     ("LIVF+PQ-LoadAwareReplicate", "load_aware_budget_matched"),
+     ("LIVF+PQ-GeoSpillReplicate", "geometric_spill_budget_matched")],
 )
 def test_control_variants_change_only_the_assignment_strategy(method, strategy):
     from dataclasses import asdict
     import json
 
-    full = make_router_method("LRIVF+PQ", "glove10k", seed=0).cfg
+    full = make_router_method("LIVF+PQ", "glove10k", seed=0).cfg
     variant = make_router_method(method, "glove10k", seed=0).cfg
     assert variant.assignment_strategy == strategy
     assert variant.max_assignments == full.max_assignments and variant.assignment_threshold == full.assignment_threshold
@@ -142,18 +142,18 @@ def test_control_variants_change_only_the_assignment_strategy(method, strategy):
 
 def test_addon_methods_stay_out_of_the_frozen_main_matrix():
     for method in (
-        "LRIVF+PQ-RandomReplicate", "LRIVF+PQ-LoadAwareReplicate", "LRIVF+PQ-GeoSpillReplicate",
-        "LRIVF+PQ-GeoEntropyProbe", "LRIVF+PQ-SoftmaxCE", "MRPT",
+        "LIVF+PQ-RandomReplicate", "LIVF+PQ-LoadAwareReplicate", "LIVF+PQ-GeoSpillReplicate",
+        "LIVF+PQ-GeoEntropyProbe", "LIVF+PQ-SoftmaxCE", "MRPT",
     ):
         assert canonical_method_id(method) == method
-        assert method not in COMPETITIVENESS_METHODS and method not in LRIVFPQ_ABLATION_VARIANTS
+        assert method not in COMPETITIVENESS_METHODS and method not in LIVFPQ_ABLATION_VARIANTS
     assert ADDON_BASELINES == ("MRPT",)
     assert set(ADDON_ABLATION_METHODS) >= {
-        "LRIVF+PQ-NoMultiAssign", "LRIVF+PQ-RandomReplicate", "LRIVF+PQ-LoadAwareReplicate",
-        "LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-GeoEntropyProbe",
+        "LIVF+PQ-NoMultiAssign", "LIVF+PQ-RandomReplicate", "LIVF+PQ-LoadAwareReplicate",
+        "LIVF+PQ-GeoSpillReplicate", "LIVF+PQ-GeoEntropyProbe",
     }
-    assert ADDON_LOSS_VARIANTS == ("LRIVF+PQ-SoftmaxCE", "LRIVF+PQ-Epochs60", "LRIVF+PQ-Hidden1024")
-    assert "LRIVF+PQ-SoftmaxCE" not in ADDON_ABLATION_METHODS  # trains its own router
+    assert ADDON_LOSS_VARIANTS == ("LIVF+PQ-SoftmaxCE", "LIVF+PQ-Epochs60", "LIVF+PQ-Hidden1024")
+    assert "LIVF+PQ-SoftmaxCE" not in ADDON_ABLATION_METHODS  # trains its own router
 
 
 def test_mrpt_is_wired_into_the_runner():
@@ -161,12 +161,12 @@ def test_mrpt_is_wired_into_the_runner():
 
     assert runner._CLASSICAL_SWEEPS["MRPT"] == (50, 70, 80, 90, 95, 99)
     assert {
-        "LRIVF+PQ-RandomReplicate", "LRIVF+PQ-LoadAwareReplicate",
-        "LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-GeoEntropyProbe",
+        "LIVF+PQ-RandomReplicate", "LIVF+PQ-LoadAwareReplicate",
+        "LIVF+PQ-GeoSpillReplicate", "LIVF+PQ-GeoEntropyProbe",
     } <= runner._CHECKPOINT_ABLATIONS
     # The loss variant trains its own router and is swept like the method itself.
-    assert "LRIVF+PQ-SoftmaxCE" not in runner._CHECKPOINT_ABLATIONS
-    assert runner._query_operating_points("LRIVF+PQ-SoftmaxCE") == runner._query_operating_points("LRIVF+PQ")
+    assert "LIVF+PQ-SoftmaxCE" not in runner._CHECKPOINT_ABLATIONS
+    assert runner._query_operating_points("LIVF+PQ-SoftmaxCE") == runner._query_operating_points("LIVF+PQ")
 
 
 def test_geometric_spill_spends_the_budget_on_nearest_non_primary_lists():
@@ -232,8 +232,8 @@ def test_geo_entropy_probe_changes_only_the_probing_signal():
     from dataclasses import asdict
     import json
 
-    full = make_router_method("LRIVF+PQ", "glove10k", seed=0).cfg
-    variant = make_router_method("LRIVF+PQ-GeoEntropyProbe", "glove10k", seed=0).cfg
+    full = make_router_method("LIVF+PQ", "glove10k", seed=0).cfg
+    variant = make_router_method("LIVF+PQ-GeoEntropyProbe", "glove10k", seed=0).cfg
     assert variant.probing_signal == "geometric" and full.probing_signal == "router"
     source = json.loads(json.dumps(asdict(full), default=str))
     contract = _ablation_config_contract(source_cfg=source, resolved_cfg=variant)
@@ -243,8 +243,8 @@ def test_geo_entropy_probe_changes_only_the_probing_signal():
 def test_softmax_ce_variant_differs_from_the_method_only_in_the_loss():
     from dataclasses import asdict
 
-    full = asdict(make_router_method("LRIVF+PQ", "glove10k", seed=0).cfg)
-    variant = asdict(make_router_method("LRIVF+PQ-SoftmaxCE", "glove10k", seed=0).cfg)
+    full = asdict(make_router_method("LIVF+PQ", "glove10k", seed=0).cfg)
+    variant = asdict(make_router_method("LIVF+PQ-SoftmaxCE", "glove10k", seed=0).cfg)
     diff = {key for key in full if full[key] != variant[key]}
     assert diff == {"method", "router_loss"} and variant["router_loss"] == "softmax_ce"
 

@@ -1,8 +1,8 @@
-# LR-IVF
+# L-IVF
 
 An IVF index makes three decisions: which list each vector goes to (assignment), which
 vectors are also copied into other lists (replication), and how many lists each query
-searches (probing). LR-IVF makes all three with one learned router (an MLP), and scores
+searches (probing). L-IVF makes all three with one learned router (an MLP), and scores
 candidates with a compressed-code cascade. The experiments separate the components with
 matched-budget controls: one decision is swapped from learned to geometric while the lists,
 the number of copies and the probe budget are held fixed. See `docs/EXPERIMENTS.md`.
@@ -41,7 +41,7 @@ Pass `PY=/path/to/python` to use a specific interpreter.
 
     scripts/campaign.sh start paper
 
-It runs `make dry-run` first, then starts `make all` in the tmux session `lrivf_paper`.
+It runs `make dry-run` first, then starts `make all` in the tmux session `livf_paper`.
 Use `scripts/campaign.sh status paper` to watch it.
 
 ## Outputs

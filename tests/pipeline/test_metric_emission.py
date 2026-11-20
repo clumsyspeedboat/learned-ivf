@@ -87,7 +87,7 @@ def test_faiss_hnsw_metrics_emit_distance_computation_mode(monkeypatch: pytest.M
 def test_lira_metrics_emit_shared_contract(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     import methods.lira as lira_mod
 
-    monkeypatch.setenv("LRIVF_TRAINING_THREADS", "7")
+    monkeypatch.setenv("LIVF_TRAINING_THREADS", "7")
 
     def fake_run_lira_smallscale(_cfg, exp_dir: Path, *, data_root: Path, force_prepare: bool):
         assert data_root == tmp_path

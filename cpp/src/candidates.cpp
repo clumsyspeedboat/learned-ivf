@@ -1,11 +1,11 @@
-#include "lrivfpq/candidates.hpp"
+#include "livfpq/candidates.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <stdexcept>
 #include <utility>
 
-namespace lrivfpq {
+namespace livfpq {
 
 std::vector<std::int32_t> dedup_candidates(std::vector<std::int32_t>& gathered, int min_reps, int buffer) {
     std::vector<std::int32_t> out;
@@ -118,4 +118,4 @@ std::vector<std::int32_t> collect_candidates_all(
     return dedup_candidates(gathered, min_reps, buffer);
 }
 
-}  // namespace lrivfpq
+}  // namespace livfpq

@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from lrivf import LRIVFConfig, LRIVFPQConfig, make_lrivf, make_lrivfpq
+from livf import LIVFConfig, LIVFPQConfig, make_livf, make_livfpq
 from datasets import LearnedDataset
 from index_manifest import write_index_manifest
 from measurement_contract import (
@@ -36,10 +36,10 @@ from pq import FaissPQEngine, packed_code_size, unpack_pq_codes
 from tests.helpers import routing_weights
 
 
-def test_make_lrivfpq_applies_user_controls() -> None:
-    index = make_lrivfpq(
+def test_make_livfpq_applies_user_controls() -> None:
+    index = make_livfpq(
         "glove10k",
-        config=LRIVFPQConfig(
+        config=LIVFPQConfig(
             seed=7,
             confidence_threshold=0.61,
             max_assignments=4,
@@ -52,7 +52,7 @@ def test_make_lrivfpq_applies_user_controls() -> None:
         ),
     )
     assert isinstance(index, RouterFamily)
-    assert index.cfg.method == "LRIVF+PQ"
+    assert index.cfg.method == "LIVF+PQ"
     assert index.cfg.assignment_threshold == pytest.approx(0.61)
     assert index.cfg.max_assignments == 4
     assert index.cfg.m_base == 3
@@ -77,7 +77,7 @@ def test_lira_online_eval_restores_standard_serving_threads(
         captured.update(env)
         return subprocess.CompletedProcess([], 0, stdout='{"qps": 1.0}\n')
 
-    monkeypatch.setenv("LRIVF_SERVING_THREADS", "32")
+    monkeypatch.setenv("LIVF_SERVING_THREADS", "32")
     monkeypatch.setenv("OMP_NUM_THREADS", "8")
     monkeypatch.setattr(lira_runtime.subprocess, "run", fake_run)
     result = lira_runtime.run_lira_selected_online_eval(
@@ -93,13 +93,13 @@ def test_lira_online_eval_restores_standard_serving_threads(
 
 
 def test_public_factories_keep_method_identities_separate() -> None:
-    lrivf = make_lrivf("glove10k", config=LRIVFConfig(seed=3))
-    lrivfpq = make_lrivfpq("glove10k", config=LRIVFPQConfig(seed=3))
+    livf = make_livf("glove10k", config=LIVFConfig(seed=3))
+    livfpq = make_livfpq("glove10k", config=LIVFPQConfig(seed=3))
 
-    assert lrivf.cfg.method == "LRIVF" and lrivf.cfg.pq_enabled is False
-    assert lrivfpq.cfg.method == "LRIVF+PQ" and lrivfpq.cfg.pq_enabled is True
-    with pytest.raises(TypeError, match="make_lrivfpq"):
-        make_lrivf("glove10k", config=LRIVFPQConfig())
+    assert livf.cfg.method == "LIVF" and livf.cfg.pq_enabled is False
+    assert livfpq.cfg.method == "LIVF+PQ" and livfpq.cfg.pq_enabled is True
+    with pytest.raises(TypeError, match="make_livfpq"):
+        make_livf("glove10k", config=LIVFPQConfig())
 
 
 
@@ -107,9 +107,9 @@ def test_public_factories_keep_method_identities_separate() -> None:
 @pytest.mark.parametrize(
     ("method_name", "expected"),
     [
-        ("LRIVF", {"method": "LRIVF", "pq_enabled": False, "reassign_interval": 5, "max_assignments": 3}),
-        ("LRIVF+PQ-NoCascade", {"method": "LRIVF+PQ-NoCascade", "pq_enabled": True, "reassign_interval": 5, "max_assignments": 3}),
-        ("LRIVF+PQ", {"method": "LRIVF+PQ", "pq_enabled": True, "reassign_interval": 5, "max_assignments": 3}),
+        ("LIVF", {"method": "LIVF", "pq_enabled": False, "reassign_interval": 5, "max_assignments": 3}),
+        ("LIVF+PQ-NoCascade", {"method": "LIVF+PQ-NoCascade", "pq_enabled": True, "reassign_interval": 5, "max_assignments": 3}),
+        ("LIVF+PQ", {"method": "LIVF+PQ", "pq_enabled": True, "reassign_interval": 5, "max_assignments": 3}),
     ],
 )
 def test_make_router_method_variants(method_name: str, expected: dict[str, object]) -> None:
@@ -127,7 +127,7 @@ def test_make_router_method_variants(method_name: str, expected: dict[str, objec
     assert method.cfg.seed == 11
 
 
-@pytest.mark.parametrize("retired", ["LRIVF-Static", "LRIVF-A4", "LRIVF-m80"])
+@pytest.mark.parametrize("retired", ["LIVF-Static", "LIVF-A4", "LIVF-m80"])
 def test_retired_variants_are_not_runnable(retired: str) -> None:
     with pytest.raises(ValueError, match="Unsupported router method"):
         make_router_method(retired, "glove10k", seed=0)
@@ -139,12 +139,12 @@ def test_router_method_factory_has_no_generic_mmax_override() -> None:
     assert "m_max" not in signature.parameters
 
 
-def test_lrivfpq_ablation_configs_are_decision_complete() -> None:
-    no_cascade = make_router_method("LRIVF+PQ-NoCascade", "gist", seed=0)
-    full = make_router_method("LRIVF+PQ", "gist", seed=0)
+def test_livfpq_ablation_configs_are_decision_complete() -> None:
+    no_cascade = make_router_method("LIVF+PQ-NoCascade", "gist", seed=0)
+    full = make_router_method("LIVF+PQ", "gist", seed=0)
 
     for method in (no_cascade, full):
-        # Probing matches the exact-scoring LRIVF schedule with a reachable
+        # Probing matches the exact-scoring LIVF schedule with a reachable
         # tail cap: ceiling m_base + 1.718 * lambda ~= 22, so m_max=20 binds.
         assert method.cfg.m_base == 5
         assert method.cfg.m_max == 20
@@ -159,12 +159,12 @@ def test_lrivfpq_ablation_configs_are_decision_complete() -> None:
         assert method.cfg.pq_m == 240  # byte-budgeted planner: GIST gets its planned M
         assert method.cfg.pq_m_max is None
 
-    assert no_cascade.cfg.method == "LRIVF+PQ-NoCascade"
+    assert no_cascade.cfg.method == "LIVF+PQ-NoCascade"
     assert no_cascade.cfg.pq_prefilter_enabled is False
     assert no_cascade.cfg.adaptive_keep_enabled is False
     assert no_cascade.cfg.difficulty_keep_enabled is False
 
-    assert full.cfg.method == "LRIVF+PQ"
+    assert full.cfg.method == "LIVF+PQ"
     assert full.cfg.pq_prefilter_enabled is True
     assert full.cfg.adaptive_keep_enabled is True
     assert full.cfg.difficulty_keep_enabled is True
@@ -172,20 +172,20 @@ def test_lrivfpq_ablation_configs_are_decision_complete() -> None:
     assert full.cfg.adaptive_keep_max_fraction == pytest.approx(0.88)
 
 
-def test_removed_lrivfpq_variants_are_not_public_factory_surface() -> None:
+def test_removed_livfpq_variants_are_not_public_factory_surface() -> None:
     removed = [
-        "LRIVF+PQ-Probe+PQ",
-        "LRIVF+PQ-Prefilter+PQ",
-        "LRIVF+PQ-AutoPQ+PQ",
-        "LRIVF+PQ-b6",
-        "LRIVF+PQ-b4",
-        "LRIVF+PQ-Planner+PQ",
-        "LRIVF+PQ-PlannerKeep+PQ",
-        "LRIVF+PQ-PlannerKeep+PQ-b6",
-        "LRIVF+PQ-NoPlanner",
-        "LRIVF+PQ-NoDifficultyKeep",
-        "LRIVF-m80",
-        "LRIVF+PQ-m80",
+        "LIVF+PQ-Probe+PQ",
+        "LIVF+PQ-Prefilter+PQ",
+        "LIVF+PQ-AutoPQ+PQ",
+        "LIVF+PQ-b6",
+        "LIVF+PQ-b4",
+        "LIVF+PQ-Planner+PQ",
+        "LIVF+PQ-PlannerKeep+PQ",
+        "LIVF+PQ-PlannerKeep+PQ-b6",
+        "LIVF+PQ-NoPlanner",
+        "LIVF+PQ-NoDifficultyKeep",
+        "LIVF-m80",
+        "LIVF+PQ-m80",
         "MLP-IVF",
         "MLP-IVFPQ",
     ]
@@ -195,7 +195,7 @@ def test_removed_lrivfpq_variants_are_not_public_factory_surface() -> None:
 
 
 def test_difficulty_aware_keep_uses_prefix_ambiguity_signal() -> None:
-    cfg = make_router_method("LRIVF+PQ", "glove10k", seed=0).cfg
+    cfg = make_router_method("LIVF+PQ", "glove10k", seed=0).cfg
     low = _adaptive_keep_fraction(entropy=0.0, probe_count=cfg.m_base, cfg=cfg, m_cap=cfg.m_max, prefix_pq_ambiguity=0.0)
     high = _adaptive_keep_fraction(entropy=0.0, probe_count=cfg.m_base, cfg=cfg, m_cap=cfg.m_max, prefix_pq_ambiguity=1.0)
     assert high > low
@@ -204,7 +204,7 @@ def test_difficulty_aware_keep_uses_prefix_ambiguity_signal() -> None:
 def test_full_index_lookups_duplicates_only_low_confidence_points(monkeypatch: pytest.MonkeyPatch) -> None:
     cfg = RouterConfig(
         dataset="glove10k",
-        method="LRIVF",
+        method="LIVF",
         init_mode="ivf",
         repetitions=1,
         partitions=4,
@@ -253,7 +253,7 @@ def test_full_index_lookups_duplicates_only_low_confidence_points(monkeypatch: p
 def test_evaluate_uses_entropy_adaptive_probe_counts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     cfg = RouterConfig(
         dataset="sift",
-        method="LRIVF",
+        method="LIVF",
         init_mode="ivf",
         repetitions=1,
         partitions=4,
@@ -586,7 +586,7 @@ def test_batched_pq_serving_scores_full_probed_union_for_single_repetition(tmp_p
     )
     cfg = RouterConfig(
         dataset="sift",
-        method="LRIVF+PQ",
+        method="LIVF+PQ",
         init_mode="ivf",
         repetitions=1,
         partitions=2,
@@ -658,7 +658,7 @@ def test_batched_pq_serving_emits_native_per_query_ambiguity(tmp_path: Path) -> 
     )
     cfg = RouterConfig(
         dataset="sift",
-        method="LRIVF+PQ",
+        method="LIVF+PQ",
         init_mode="ivf",
         repetitions=1,
         partitions=2,

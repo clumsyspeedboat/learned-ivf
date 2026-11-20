@@ -7,9 +7,9 @@
 #include <cstdint>
 #include <vector>
 
-#include "lrivfpq/types.hpp"
+#include "livfpq/types.hpp"
 
-namespace lrivfpq {
+namespace livfpq {
 
 /**
  * @brief Build full-depth ADC tables once per query via a precomputed
@@ -149,4 +149,4 @@ std::vector<float> adc_score_rows(
         idx_t ksub,
         int pq_bits);
 
-}  // namespace lrivfpq
+}  // namespace livfpq

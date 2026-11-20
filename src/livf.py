@@ -6,7 +6,7 @@ from methods.router_family import RouterConfig, RouterFamily, make_router_method
 
 
 @dataclass(frozen=True)
-class LRIVFConfig:
+class LIVFConfig:
     seed: int = 0
     confidence_threshold: float = 0.75
     max_assignments: int = 3
@@ -17,7 +17,7 @@ class LRIVFConfig:
 
 
 @dataclass(frozen=True)
-class LRIVFPQConfig(LRIVFConfig):
+class LIVFPQConfig(LIVFConfig):
     pq_m: int | None = None
     pq_bits: int | None = None
     codes_only: bool = False
@@ -27,18 +27,18 @@ def _base_router_config(
     dataset: str,
     *,
     method: str,
-    config: LRIVFConfig | LRIVFPQConfig,
+    config: LIVFConfig | LIVFPQConfig,
 ) -> RouterConfig:
     base = make_router_method(method, dataset, seed=config.seed).cfg
     overrides: dict[str, object] = {}
-    if isinstance(config, LRIVFPQConfig) and config.pq_m is not None:
+    if isinstance(config, LIVFPQConfig) and config.pq_m is not None:
         overrides["pq_m"] = int(config.pq_m)
-    if isinstance(config, LRIVFPQConfig) and config.pq_bits is not None:
+    if isinstance(config, LIVFPQConfig) and config.pq_bits is not None:
         overrides["pq_bits"] = int(config.pq_bits)
     return replace(
         base,
         method=method,
-        pq_enabled=method.startswith("LRIVF+PQ"),
+        pq_enabled=method.startswith("LIVF+PQ"),
         assignment_strategy="confidence_threshold",
         assignment_threshold=float(config.confidence_threshold),
         max_assignments=int(config.max_assignments),
@@ -52,17 +52,17 @@ def _base_router_config(
     )
 
 
-def make_lrivf(dataset: str, *, config: LRIVFConfig | None = None) -> RouterFamily:
-    resolved = config or LRIVFConfig()
-    if isinstance(resolved, LRIVFPQConfig):
-        raise TypeError("LRIVFPQConfig belongs to make_lrivfpq(), not make_lrivf().")
-    return RouterFamily(_base_router_config(dataset, method="LRIVF", config=resolved))
+def make_livf(dataset: str, *, config: LIVFConfig | None = None) -> RouterFamily:
+    resolved = config or LIVFConfig()
+    if isinstance(resolved, LIVFPQConfig):
+        raise TypeError("LIVFPQConfig belongs to make_livfpq(), not make_livf().")
+    return RouterFamily(_base_router_config(dataset, method="LIVF", config=resolved))
 
 
-def make_lrivfpq(dataset: str, *, config: LRIVFPQConfig | None = None) -> RouterFamily:
-    resolved = config or LRIVFPQConfig()
-    method = "LRIVF+PQ-CodesOnly" if resolved.codes_only else "LRIVF+PQ"
+def make_livfpq(dataset: str, *, config: LIVFPQConfig | None = None) -> RouterFamily:
+    resolved = config or LIVFPQConfig()
+    method = "LIVF+PQ-CodesOnly" if resolved.codes_only else "LIVF+PQ"
     return RouterFamily(_base_router_config(dataset, method=method, config=resolved))
 
 
-__all__ = ["LRIVFConfig", "LRIVFPQConfig", "make_lrivf", "make_lrivfpq"]
+__all__ = ["LIVFConfig", "LIVFPQConfig", "make_livf", "make_livfpq"]

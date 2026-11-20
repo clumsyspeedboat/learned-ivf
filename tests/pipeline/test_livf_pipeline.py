@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from lrivf import LRIVFConfig, LRIVFPQConfig, make_lrivf, make_lrivfpq
+from livf import LIVFConfig, LIVFPQConfig, make_livf, make_livfpq
 from measurement_contract import (
     AVG_COMPUTATIONS_MODE_PQ_CASCADE,
     AVG_COMPUTATIONS_MODE_ROUTER,
@@ -15,11 +15,11 @@ from methods.router_family import QueryResult, RouterConfig, RouterFamily
 from tests.helpers import tiny_fit_state, tiny_l2_bundle
 
 
-def test_lrivf_evaluate_pipeline_returns_perfect_recall(tmp_path: Path) -> None:
+def test_livf_evaluate_pipeline_returns_perfect_recall(tmp_path: Path) -> None:
     bundle = tiny_l2_bundle()
     cfg = RouterConfig(
         dataset="sift",
-        method="LRIVF",
+        method="LIVF",
         init_mode="ivf",
         repetitions=1,
         partitions=2,
@@ -32,7 +32,7 @@ def test_lrivf_evaluate_pipeline_returns_perfect_recall(tmp_path: Path) -> None:
         pq_enabled=False,
         seed=0,
     )
-    state = tiny_fit_state(tmp_path / "lrivf", pq_enabled=False)
+    state = tiny_fit_state(tmp_path / "livf", pq_enabled=False)
     result = RouterFamily(cfg).evaluate(bundle, state, probe_depth=1)
     assert result.recall_at_10 == pytest.approx(1.0)
     # single-repetition serving scores the full union of the probed list (2 points per bucket)
@@ -40,11 +40,11 @@ def test_lrivf_evaluate_pipeline_returns_perfect_recall(tmp_path: Path) -> None:
     assert result.qps is not None and result.qps > 0
 
 
-def test_lrivfpq_pq_evaluate_pipeline_returns_perfect_recall(tmp_path: Path) -> None:
+def test_livfpq_pq_evaluate_pipeline_returns_perfect_recall(tmp_path: Path) -> None:
     bundle = tiny_l2_bundle()
     cfg = RouterConfig(
         dataset="sift",
-        method="LRIVF+PQ",
+        method="LIVF+PQ",
         init_mode="ivf",
         repetitions=1,
         partitions=2,
@@ -60,7 +60,7 @@ def test_lrivfpq_pq_evaluate_pipeline_returns_perfect_recall(tmp_path: Path) -> 
         return_candidates_k=2,
         seed=0,
     )
-    state = tiny_fit_state(tmp_path / "lrivfpq", pq_enabled=True)
+    state = tiny_fit_state(tmp_path / "livfpq", pq_enabled=True)
     result = RouterFamily(cfg).evaluate(bundle, state, probe_depth=1)
     assert result.recall_at_10 == pytest.approx(1.0)
     # single-repetition serving scores the full union of the probed list (2 points per bucket)
@@ -68,7 +68,7 @@ def test_lrivfpq_pq_evaluate_pipeline_returns_perfect_recall(tmp_path: Path) -> 
     assert result.qps is not None and result.qps > 0
 
 
-@pytest.mark.parametrize("pq_enabled", [False, True], ids=["lrivf", "lrivfpq"])
+@pytest.mark.parametrize("pq_enabled", [False, True], ids=["livf", "livfpq"])
 def test_run_competitiveness_pipeline_emits_paper_metrics(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -76,11 +76,11 @@ def test_run_competitiveness_pipeline_emits_paper_metrics(
 ) -> None:
     bundle = tiny_l2_bundle()
     router = (
-        make_lrivfpq("sift", config=LRIVFPQConfig())
+        make_livfpq("sift", config=LIVFPQConfig())
         if pq_enabled
-        else make_lrivf("sift", config=LRIVFConfig())
+        else make_livf("sift", config=LIVFConfig())
     )
-    exp_dir = tmp_path / ("lrivfpq" if pq_enabled else "lrivf")
+    exp_dir = tmp_path / ("livfpq" if pq_enabled else "livf")
     state = tiny_fit_state(exp_dir, pq_enabled=pq_enabled)
 
     def fake_load(*_args: object, **_kwargs: object):
@@ -144,7 +144,7 @@ def test_run_competitiveness_pipeline_emits_paper_metrics(
 
     row = router.run_competitiveness(data_root=tmp_path, exp_dir=exp_dir, force_prepare=False)
 
-    assert row["method"] == ("LRIVF+PQ" if pq_enabled else "LRIVF")
+    assert row["method"] == ("LIVF+PQ" if pq_enabled else "LIVF")
     assert row["recall_at_10"] == pytest.approx(0.9)
     assert row["avg_computations"] == pytest.approx(12.0)
     assert row["qps"] == pytest.approx(34.0)

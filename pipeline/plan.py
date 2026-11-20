@@ -12,22 +12,22 @@ DATASETS = ["glove", "sift", "gist", "deep1m"]
 CLASSICAL = ["HNSW", "IVF", "IVFPQ", "IVFPQ+R", "MRPT"]
 LEARNED_SINGLE = ["NeuralLSH", "LIRA"]
 DECOMPOSITION = [
-    "LRIVF+PQ-NoMultiAssign", "LRIVF+PQ-NoCascade", "LRIVF+PQ-FixedProbe",
-    "LRIVF+PQ-StandardCodes", "LRIVF+PQ-RandomReplicate", "LRIVF+PQ-LoadAwareReplicate",
-    "LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-GeoEntropyProbe",
+    "LIVF+PQ-NoMultiAssign", "LIVF+PQ-NoCascade", "LIVF+PQ-FixedProbe",
+    "LIVF+PQ-StandardCodes", "LIVF+PQ-RandomReplicate", "LIVF+PQ-LoadAwareReplicate",
+    "LIVF+PQ-GeoSpillReplicate", "LIVF+PQ-GeoEntropyProbe",
 ]
 # Checkpoint ablations of the add-on campaign: the two existing controls the new hypotheses compare
 # against, then the six serving controls.
 ADDON_DECOMPOSITION = [
-    "LRIVF+PQ-FixedProbe", "LRIVF+PQ-GeoSpillReplicate",
-    "LRIVF+PQ-CappedLists", "LRIVF+PQ-RankProbe", "LRIVF+PQ-RankProbeA1",
-    "LRIVF+PQ-NoCopiesSameLists", "LRIVF+PQ-Repaired", "GeoRecipe+PQ",
+    "LIVF+PQ-FixedProbe", "LIVF+PQ-GeoSpillReplicate",
+    "LIVF+PQ-CappedLists", "LIVF+PQ-RankProbe", "LIVF+PQ-RankProbeA1",
+    "LIVF+PQ-NoCopiesSameLists", "LIVF+PQ-Repaired", "GeoRecipe+PQ",
 ]
-QPS_METHODS = ["HNSW", "IVF", "IVFPQ", "IVFPQ+R", "MRPT", "BLISS", "LRIVF", "LRIVF+PQ",
-               "LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-Repaired", "GeoRecipe+PQ",
+QPS_METHODS = ["HNSW", "IVF", "IVFPQ", "IVFPQ+R", "MRPT", "BLISS", "LIVF", "LIVF+PQ",
+               "LIVF+PQ-GeoSpillReplicate", "LIVF+PQ-Repaired", "GeoRecipe+PQ",
                "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C25", "IVFPQFS+R", "Factorial-KMeansLists-MLP", "ScaNN"]
-# QPS cells of checkpoint ablations depend on the qps campaign's own LRIVF+PQ cell.
-QPS_CHECKPOINT_METHODS = ("LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-Repaired", "GeoRecipe+PQ",
+# QPS cells of checkpoint ablations depend on the qps campaign's own LIVF+PQ cell.
+QPS_CHECKPOINT_METHODS = ("LIVF+PQ-GeoSpillReplicate", "LIVF+PQ-Repaired", "GeoRecipe+PQ",
                           "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C25", "Factorial-KMeansLists-MLP")
 
 # addon2: partition x routing factorial, recipe decomposition, tuned baselines, constant sensitivity.
@@ -35,9 +35,9 @@ ADDON2_CLASSICAL = ["IVF", "IVFPQ+R", "HNSW", "IVFPQFS+R"]  # dense sweeps, seed
 ADDON2_RECIPE = ["GeoRecipe+PQ", "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C10", "GeoRecipe+PQ-C25", "GeoRecipe+PQ-C50",
                  "GeoRecipe+PQ-NoCascade"]
 ADDON2_FACTORIAL = ["Factorial-KMeansLists-MLP", "Factorial-LearnedLists-Centroid", "Factorial-LearnedLists-MLP"]
-ADDON2_SENSITIVITY = ["LRIVF+PQ-Tau050", "LRIVF+PQ-Tau090", "LRIVF+PQ-R2", "LRIVF+PQ-R4"]
-MAIN_PQ = "LRIVF+PQ"
-LEARNED_PREFIXES = ("LRIVF", "GeoRecipe", "Factorial-")
+ADDON2_SENSITIVITY = ["LIVF+PQ-Tau050", "LIVF+PQ-Tau090", "LIVF+PQ-R2", "LIVF+PQ-R4"]
+MAIN_PQ = "LIVF+PQ"
+LEARNED_PREFIXES = ("LIVF", "GeoRecipe", "Factorial-")
 
 
 def sweep_set_of(campaign: str, method: str) -> str:
@@ -58,7 +58,7 @@ def matrix(campaign: str) -> list[tuple[str, str, str, int]]:
                 cells.append(("main", d, MAIN_PQ, s))
             for m in ADDON2_CLASSICAL:
                 cells.append(("main", d, m, 0))
-            for m in ADDON2_RECIPE + ADDON2_FACTORIAL + ["LRIVF+PQ-NoCascade"]:
+            for m in ADDON2_RECIPE + ADDON2_FACTORIAL + ["LIVF+PQ-NoCascade"]:
                 for s in seeds:
                     cells.append(("decomposition", d, m, s))
             if smoke or d in ("glove", "sift"):
@@ -84,16 +84,16 @@ def matrix(campaign: str) -> list[tuple[str, str, str, int]]:
     for d in ds:
         for m in CLASSICAL + LEARNED_SINGLE:
             cells.append(("main", d, m, 0))
-        for m in ["BLISS", "LRIVF", "LRIVF+PQ"]:
+        for m in ["BLISS", "LIVF", "LIVF+PQ"]:
             for s in seeds3:
                 cells.append(("main", d, m, s))
         for m in DECOMPOSITION:
             for s in seeds3:
                 cells.append(("decomposition", d, m, s))
         for s in seeds3:
-            cells.append(("variants", d, "LRIVF+PQ-SoftmaxCE", s))
+            cells.append(("variants", d, "LIVF+PQ-SoftmaxCE", s))
     for d in variants_small:
-        for m in ["LRIVF+PQ-Epochs60", "LRIVF+PQ-Hidden1024"]:
+        for m in ["LIVF+PQ-Epochs60", "LIVF+PQ-Hidden1024"]:
             cells.append(("variants", d, m, 0))
     return cells
 
@@ -102,7 +102,7 @@ def profile_of(method: str, campaign: str) -> str:
     if campaign == "qps":
         return "qps"
     if method.startswith(LEARNED_PREFIXES):
-        return "lrivf"
+        return "livf"
     if method in ("BLISS", "NeuralLSH", "LIRA"):
         return "learned"
     return "classical"
@@ -121,13 +121,13 @@ def priority(study: str, d: str, m: str) -> tuple[int, int]:
     o = order.get(d, 9)
     if study == "main" and m in ("LIRA", "NeuralLSH"):
         r = 1
-    elif study == "main" and m in ("LRIVF+PQ", "LRIVF", "BLISS") and d in ("deep1m", "gist"):
+    elif study == "main" and m in ("LIVF+PQ", "LIVF", "BLISS") and d in ("deep1m", "gist"):
         r = 2
     elif study == "main" and m in CLASSICAL:
         r = 3
     elif study == "main":
         r = 4
-    elif study == "variants" and m == "LRIVF+PQ-SoftmaxCE" and d in ("deep1m", "gist"):
+    elif study == "variants" and m == "LIVF+PQ-SoftmaxCE" and d in ("deep1m", "gist"):
         r = 5
     elif study == "decomposition":
         r = 6

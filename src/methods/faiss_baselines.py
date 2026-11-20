@@ -193,7 +193,7 @@ class FaissConfig:
     dataset: str
     k: int = 100
     nprobe: int | None = 10
-    pq_m: int = 0  # 0: the PQ planner's subquantizer count for this corpus, the same M as LRIVF+PQ
+    pq_m: int = 0  # 0: the PQ planner's subquantizer count for this corpus, the same M as LIVF+PQ
     pq_bits: int = 8
     train_samples: int = 200_000
     index_seed: int = 0

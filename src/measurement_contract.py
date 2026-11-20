@@ -49,7 +49,7 @@ PROPOSED_QUERY_SCHEDULES = (
     QuerySchedule("recall-oriented", m_base=8, entropy_scale=15.0, m_max=30),
 )
 # Wider variants of the recall-oriented schedule (m_base, entropy_scale, m_max multiplied by
-# 1.5, 2, 3). Used only by LRIVF+PQ-NoCopiesSameLists so that its work range overlaps LR-IVF's.
+# 1.5, 2, 3). Used only by LIVF+PQ-NoCopiesSameLists so that its work range overlaps L-IVF's.
 WIDE_QUERY_SCHEDULES = (
     QuerySchedule("wide-1", m_base=12, entropy_scale=22.5, m_max=45),
     QuerySchedule("wide-2", m_base=16, entropy_scale=30.0, m_max=60),

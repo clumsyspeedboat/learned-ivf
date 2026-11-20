@@ -37,7 +37,7 @@ _RUNTIME_SOURCE_FILES = (
     "cpp/CMakeLists.txt",
     "pyproject.toml",
     "bindings/module.cpp",
-    "src/lrivf.py",
+    "src/livf.py",
     "src/ann_ops.py",
     "src/artifacts.py",
     "src/cli_run_competitiveness.py",
@@ -61,8 +61,8 @@ _RUNTIME_SOURCE_DIRS = (
     "src/methods",
 )
 _RUNTIME_SOURCE_SUFFIXES = frozenset({".py", ".cpp", ".hpp", ".h", ".cc", ".cxx"})
-FROZEN_RUNTIME_FINGERPRINT_ENV = "LRIVF_RUNTIME_FINGERPRINT"
-FROZEN_RUNTIME_ENVIRONMENT_ENV = "LRIVF_RUNTIME_ENVIRONMENT_FINGERPRINT"
+FROZEN_RUNTIME_FINGERPRINT_ENV = "LIVF_RUNTIME_FINGERPRINT"
+FROZEN_RUNTIME_ENVIRONMENT_ENV = "LIVF_RUNTIME_ENVIRONMENT_FINGERPRINT"
 
 
 def utc_now() -> str:
@@ -153,9 +153,9 @@ def runtime_environment_identity() -> dict[str, object]:
         except importlib.metadata.PackageNotFoundError:
             versions[package] = None
     execution_keys = (
-        "LRIVF_SERVING_THREADS",
-        "LRIVF_TRAINING_THREADS",
-        "LRIVFPQ_NATIVE_ARCH",
+        "LIVF_SERVING_THREADS",
+        "LIVF_TRAINING_THREADS",
+        "LIVFPQ_NATIVE_ARCH",
         "OMP_NUM_THREADS",
         "OMP_DYNAMIC",
         "OMP_WAIT_POLICY",
@@ -423,8 +423,8 @@ def package_versions() -> dict[str, str | None]:
 
 def machine_provenance(repo_root: Path) -> dict[str, object]:
     thread_keys = (
-        "LRIVF_SERVING_THREADS",
-        "LRIVF_TRAINING_THREADS",
+        "LIVF_SERVING_THREADS",
+        "LIVF_TRAINING_THREADS",
         "OMP_NUM_THREADS",
         "OMP_DYNAMIC",
         "MKL_NUM_THREADS",

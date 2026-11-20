@@ -162,7 +162,7 @@ def test_both_serving_loops_share_probe_counts_and_rankings(monkeypatch, pq):
             return np.zeros((n, 5), np.int32), np.ones(n, np.int32), np.ones(n, np.int32), np.ones(n, np.int32), z, z, {}
 
         monkeypatch.setattr(rf, "_search_exact_batch", fake_exact)
-        monkeypatch.setattr(rf, "_search_lrivfpq_batch", fake_pq)
+        monkeypatch.setattr(rf, "_search_livfpq_batch", fake_pq)
         monkeypatch.setattr(rf, "_require_cpp_backend", lambda *_: None)
         data = rng.standard_normal((100, 8)).astype(np.float32)
         queries = rng.standard_normal((40, 8)).astype(np.float32)
@@ -181,7 +181,7 @@ def test_both_serving_loops_share_probe_counts_and_rankings(monkeypatch, pq):
 
 
 def test_defaults_are_unchanged():
-    cfg = make_router_method("LRIVF+PQ", "glove10k", seed=0).cfg
+    cfg = make_router_method("LIVF+PQ", "glove10k", seed=0).cfg
     assert cfg.primary_assignment == "router_top1"
     assert cfg.probe_allocation == "formula"
     assert cfg.query_routing == "router"
@@ -198,7 +198,7 @@ def test_router_top1_lookup_matches_substituted_path_without_copies():
     nocopy, p2b2 = _full_index_lookups(x, [w], replace(base, copies_enabled=False))
     assert np.array_equal(p2b[:, 0], p2b2[:, 0])
     assert nocopy[0][1].shape[0] == 3000
-    # Capped lists keep the copy count of LR-IVF on the same router and never put the primary twice.
+    # Capped lists keep the copy count of L-IVF on the same router and never put the primary twice.
     stats, cstats = [], []
     base_stats: list = []
     _full_index_lookups(x, [w], base, stats=base_stats)
@@ -214,7 +214,7 @@ def test_router_top1_lookup_matches_substituted_path_without_copies():
         assert len(members) == len(set(members.tolist()))
 
 
-def test_repaired_and_recipe_spend_the_lr_ivf_copy_budget():
+def test_repaired_and_recipe_spend_the_l_ivf_copy_budget():
     rng = np.random.default_rng(0)
     x = rng.standard_normal((3000, 8)).astype(np.float32)
     w = _weights(8, 16)
@@ -237,15 +237,15 @@ def test_new_ids_are_registered_checkpoint_ablations():
     import cli_run_competitiveness as runner
     from method_registry import canonical_method_id
 
-    for m in ("LRIVF+PQ-CappedLists", "LRIVF+PQ-RankProbe", "LRIVF+PQ-RankProbeA1",
-              "LRIVF+PQ-NoCopiesSameLists", "LRIVF+PQ-Repaired", "GeoRecipe+PQ"):
+    for m in ("LIVF+PQ-CappedLists", "LIVF+PQ-RankProbe", "LIVF+PQ-RankProbeA1",
+              "LIVF+PQ-NoCopiesSameLists", "LIVF+PQ-Repaired", "GeoRecipe+PQ"):
         assert canonical_method_id(m) == m
         assert m in runner._CHECKPOINT_ABLATIONS and m in runner._QUERY_SWEEP_METHODS
         assert m in rf._ABLATION_BEHAVIOR_FIELDS
         assert make_router_method(m, "glove10k").cfg.method == m
-    wide = [p["operating_point_id"] for p in runner._query_operating_points("LRIVF+PQ-NoCopiesSameLists")]
+    wide = [p["operating_point_id"] for p in runner._query_operating_points("LIVF+PQ-NoCopiesSameLists")]
     assert wide[-3:] == ["wide-1", "wide-2", "wide-3"]
-    assert "wide-1" not in [p["operating_point_id"] for p in runner._query_operating_points("LRIVF+PQ")]
+    assert "wide-1" not in [p["operating_point_id"] for p in runner._query_operating_points("LIVF+PQ")]
 
 
 @pytest.mark.parametrize("campaign,count", [("addon", 112), ("addon-smoke", 10), ("paper", 176), ("smoke", 21), ("addon2", 134),
@@ -266,11 +266,11 @@ def test_plan_cell_counts(tmp_path, campaign, count):
         rows = [line.split("\t") for line in lines[1:]]
         for study, d, m, seed, _prof, _stamp, deps in rows:
             if study == "decomposition":
-                assert f"/main/{d}/lrivf-pq/seed{seed}.done" in deps
-        assert all("GeoRecipe+PQ" != r[2] or r[4] == "lrivf" for r in rows)
+                assert f"/main/{d}/livf-pq/seed{seed}.done" in deps
+        assert all("GeoRecipe+PQ" != r[2] or r[4] == "livf" for r in rows)
 
 
-def test_qps_plan_gives_new_checkpoint_methods_their_own_lrivfpq_dependency(tmp_path):
+def test_qps_plan_gives_new_checkpoint_methods_their_own_livfpq_dependency(tmp_path):
     import subprocess
     import sys
     from pathlib import Path
@@ -282,10 +282,10 @@ def test_qps_plan_gives_new_checkpoint_methods_their_own_lrivfpq_dependency(tmp_
     )
     rows = [l.split("\t") for l in (tmp_path / "qps" / "plan" / "cells.tsv").read_text().splitlines()[1:]]
     seen = {r[2] for r in rows}
-    assert {"LRIVF+PQ-Repaired", "GeoRecipe+PQ"} <= seen
+    assert {"LIVF+PQ-Repaired", "GeoRecipe+PQ"} <= seen
     for r in rows:
-        if r[2] in ("LRIVF+PQ-Repaired", "GeoRecipe+PQ", "LRIVF+PQ-GeoSpillReplicate"):
-            assert f"/qps/stamps/main/{r[1]}/lrivf-pq/seed0.done" in r[6]
+        if r[2] in ("LIVF+PQ-Repaired", "GeoRecipe+PQ", "LIVF+PQ-GeoSpillReplicate"):
+            assert f"/qps/stamps/main/{r[1]}/livf-pq/seed0.done" in r[6]
 
 
 def test_addon2_plan_composition_and_dependencies(tmp_path):
@@ -299,13 +299,13 @@ def test_addon2_plan_composition_and_dependencies(tmp_path):
                     "--runs-root", str(tmp_path)], check=True, capture_output=True)
     rows = [l.split("\t") for l in (tmp_path / "addon2" / "plan" / "cells.tsv").read_text().splitlines()[1:]]
     by_method = Counter(r[2] for r in rows)
-    assert by_method["LRIVF+PQ"] == 10 and by_method["IVFPQFS+R"] == 4 and by_method["GeoRecipe+PQ-C25"] == 10
-    assert by_method["Factorial-KMeansLists-MLP"] == 10 and by_method["LRIVF+PQ-NoCascade"] == 10
-    assert sum(v for k, v in by_method.items() if k.startswith("LRIVF+PQ-") and k[9] in "TR" and k != "LRIVF+PQ-NoCascade") == 8
+    assert by_method["LIVF+PQ"] == 10 and by_method["IVFPQFS+R"] == 4 and by_method["GeoRecipe+PQ-C25"] == 10
+    assert by_method["Factorial-KMeansLists-MLP"] == 10 and by_method["LIVF+PQ-NoCascade"] == 10
+    assert sum(v for k, v in by_method.items() if k.startswith("LIVF+PQ-") and k[8] in "TR" and k != "LIVF+PQ-NoCascade") == 8
     for study, d, m, seed, prof, stamp, deps in rows:
         if study == "decomposition":
-            assert f"/main/{d}/lrivf-pq/seed{seed}.done" in deps
+            assert f"/main/{d}/livf-pq/seed{seed}.done" in deps
         if m.startswith(("GeoRecipe", "Factorial-")):
-            assert prof == "lrivf"
+            assert prof == "livf"
     mk = (tmp_path / "addon2" / "plan" / "cells.mk").read_text()
     assert mk.count(" dense\n") == 16

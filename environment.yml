@@ -1,4 +1,4 @@
-name: lr-ivf
+name: l-ivf
 channels:
   - conda-forge
 dependencies:

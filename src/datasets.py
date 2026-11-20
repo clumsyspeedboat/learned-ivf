@@ -342,7 +342,7 @@ def prepare_learned_dataset(
             return False
         return meta == expected_meta
 
-    if os.environ.get("LRIVF_NO_PREPARE") == "1" and not _target_ready():
+    if os.environ.get("LIVF_NO_PREPARE") == "1" and not _target_ready():
         raise RuntimeError(f"router sample {dataset}/{key} missing: run `make prepare` first")
     if _target_ready() and not force:
         return target

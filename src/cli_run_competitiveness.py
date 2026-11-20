@@ -14,7 +14,7 @@ from method_registry import (
     decorate_method_row,
     method_sort_key,
 )
-from methods.lrivf import LRIVF, LRIVFPQ, LRIVFPQCodesOnly, make_lrivf_ablation
+from methods.livf import LIVF, LIVFPQ, LIVFPQCodesOnly, make_livf_ablation
 from methods.bliss import Bliss
 from methods.faiss_baselines import FaissConfig, Hnsw, Ivf, IvfPQ, make_method as make_faiss_method
 from methods.lira import Lira
@@ -30,19 +30,19 @@ from run_contract import (
 
 
 _CHECKPOINT_ABLATIONS = {
-    "LRIVF+PQ-NoMultiAssign",
-    "LRIVF+PQ-FixedProbe",
-    "LRIVF+PQ-NoCascade",
-    "LRIVF+PQ-StandardCodes",
-    "LRIVF+PQ-RandomReplicate",
-    "LRIVF+PQ-LoadAwareReplicate",
-    "LRIVF+PQ-GeoSpillReplicate",
-    "LRIVF+PQ-GeoEntropyProbe",
-    "LRIVF+PQ-CappedLists",
-    "LRIVF+PQ-RankProbe",
-    "LRIVF+PQ-RankProbeA1",
-    "LRIVF+PQ-NoCopiesSameLists",
-    "LRIVF+PQ-Repaired",
+    "LIVF+PQ-NoMultiAssign",
+    "LIVF+PQ-FixedProbe",
+    "LIVF+PQ-NoCascade",
+    "LIVF+PQ-StandardCodes",
+    "LIVF+PQ-RandomReplicate",
+    "LIVF+PQ-LoadAwareReplicate",
+    "LIVF+PQ-GeoSpillReplicate",
+    "LIVF+PQ-GeoEntropyProbe",
+    "LIVF+PQ-CappedLists",
+    "LIVF+PQ-RankProbe",
+    "LIVF+PQ-RankProbeA1",
+    "LIVF+PQ-NoCopiesSameLists",
+    "LIVF+PQ-Repaired",
     "GeoRecipe+PQ",
     "GeoRecipe+PQ-C0",
     "GeoRecipe+PQ-C10",
@@ -52,12 +52,12 @@ _CHECKPOINT_ABLATIONS = {
     "Factorial-KMeansLists-MLP",
     "Factorial-LearnedLists-Centroid",
     "Factorial-LearnedLists-MLP",
-    "LRIVF+PQ-Tau050",
-    "LRIVF+PQ-Tau090",
-    "LRIVF+PQ-R2",
-    "LRIVF+PQ-R4",
+    "LIVF+PQ-Tau050",
+    "LIVF+PQ-Tau090",
+    "LIVF+PQ-R2",
+    "LIVF+PQ-R4",
 }
-_SHARED_MADAPT_INDEX_MODES = {"LRIVF+PQ-CodesOnly"}
+_SHARED_MADAPT_INDEX_MODES = {"LIVF+PQ-CodesOnly"}
 _TRAINED_ROUTER_SOURCES = {
     "BLISS": "BLISS",
 }
@@ -124,16 +124,16 @@ _WIDE_QUERY_SWEEP = tuple(
     for schedule in WIDE_QUERY_SCHEDULES
 )
 _DECOMPOSITION_METHODS = {
-    "LRIVF+PQ-NoMultiAssign", "LRIVF+PQ-NoCascade", "LRIVF+PQ-FixedProbe",
-    "LRIVF+PQ-StandardCodes", "LRIVF+PQ-RandomReplicate", "LRIVF+PQ-LoadAwareReplicate",
-    "LRIVF+PQ-GeoSpillReplicate", "LRIVF+PQ-GeoEntropyProbe",
-    "LRIVF+PQ-CappedLists", "LRIVF+PQ-RankProbe", "LRIVF+PQ-RankProbeA1",
-    "LRIVF+PQ-NoCopiesSameLists", "LRIVF+PQ-Repaired", "GeoRecipe+PQ",
-    "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C10", "GeoRecipe+PQ-C25", "GeoRecipe+PQ-C50", "GeoRecipe+PQ-NoCascade", "Factorial-KMeansLists-MLP", "Factorial-LearnedLists-Centroid", "Factorial-LearnedLists-MLP", "LRIVF+PQ-Tau050", "LRIVF+PQ-Tau090", "LRIVF+PQ-R2", "LRIVF+PQ-R4",
+    "LIVF+PQ-NoMultiAssign", "LIVF+PQ-NoCascade", "LIVF+PQ-FixedProbe",
+    "LIVF+PQ-StandardCodes", "LIVF+PQ-RandomReplicate", "LIVF+PQ-LoadAwareReplicate",
+    "LIVF+PQ-GeoSpillReplicate", "LIVF+PQ-GeoEntropyProbe",
+    "LIVF+PQ-CappedLists", "LIVF+PQ-RankProbe", "LIVF+PQ-RankProbeA1",
+    "LIVF+PQ-NoCopiesSameLists", "LIVF+PQ-Repaired", "GeoRecipe+PQ",
+    "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C10", "GeoRecipe+PQ-C25", "GeoRecipe+PQ-C50", "GeoRecipe+PQ-NoCascade", "Factorial-KMeansLists-MLP", "Factorial-LearnedLists-Centroid", "Factorial-LearnedLists-MLP", "LIVF+PQ-Tau050", "LIVF+PQ-Tau090", "LIVF+PQ-R2", "LIVF+PQ-R4",
 }
-_TRAINED_VARIANTS = {"LRIVF+PQ-SoftmaxCE", "LRIVF+PQ-Epochs60", "LRIVF+PQ-Hidden1024"}
+_TRAINED_VARIANTS = {"LIVF+PQ-SoftmaxCE", "LIVF+PQ-Epochs60", "LIVF+PQ-Hidden1024"}
 _QUERY_SWEEP_METHODS = {
-    "BLISS", "NeuralLSH", "LIRA", "LRIVF", "LRIVF+PQ", "LRIVF+PQ-CodesOnly",
+    "BLISS", "NeuralLSH", "LIRA", "LIVF", "LIVF+PQ", "LIVF+PQ-CodesOnly",
     *_DECOMPOSITION_METHODS, *_TRAINED_VARIANTS,
 }
 
@@ -146,19 +146,19 @@ def _query_operating_points(method_id: str) -> tuple[dict[str, object], ...]:
             {"operating_point_id": f"probe-{p}", "probe_depth": p, "m_base": p, "m_max": p}
             for p in FIXED_PROBE_SWEEP + (30, 50)
         )
-    if method_id in {"LRIVF+PQ-FixedProbe"}:
+    if method_id in {"LIVF+PQ-FixedProbe"}:
         return tuple(
             {"operating_point_id": f"probe-{p}", "probe_depth": p, "m_base": p, "m_max": p}
             for p in FIXED_PROBE_SWEEP
         )
-    if method_id in {"LRIVF+PQ-RankProbe", "LRIVF+PQ-RankProbeA1", "LRIVF+PQ-Repaired"}:
+    if method_id in {"LIVF+PQ-RankProbe", "LIVF+PQ-RankProbeA1", "LIVF+PQ-Repaired"}:
         return tuple(
             {"operating_point_id": f"rank-{p}", "probe_depth": p, "m_base": p, "m_max": p}
             for p in FIXED_PROBE_SWEEP
         )
-    if method_id == "LRIVF+PQ-NoCopiesSameLists":
+    if method_id == "LIVF+PQ-NoCopiesSameLists":
         return _PROPOSED_QUERY_SWEEP + _WIDE_QUERY_SWEEP
-    if method_id in {"LRIVF", "LRIVF+PQ", "LRIVF+PQ-CodesOnly"} | _DECOMPOSITION_METHODS | _TRAINED_VARIANTS:
+    if method_id in {"LIVF", "LIVF+PQ", "LIVF+PQ-CodesOnly"} | _DECOMPOSITION_METHODS | _TRAINED_VARIANTS:
         return _PROPOSED_QUERY_SWEEP
     if method_id == "LIRA":
         return (
@@ -192,14 +192,14 @@ def _make_method(method: str, dataset: str, *, seed: int):
     if method_id == "NeuralLSH":
         from methods.neural_lsh import NeuralLSH
         return NeuralLSH(dataset, seed=seed)
-    if method_id == "LRIVF":
-        return LRIVF(dataset, seed=seed)
-    if method_id == "LRIVF+PQ":
-        return LRIVFPQ(dataset, seed=seed)
-    if method_id == "LRIVF+PQ-CodesOnly":
-        return LRIVFPQCodesOnly(dataset, seed=seed)
+    if method_id == "LIVF":
+        return LIVF(dataset, seed=seed)
+    if method_id == "LIVF+PQ":
+        return LIVFPQ(dataset, seed=seed)
+    if method_id == "LIVF+PQ-CodesOnly":
+        return LIVFPQCodesOnly(dataset, seed=seed)
     if method_id in _CHECKPOINT_ABLATIONS or method_id in _TRAINED_VARIANTS:
-        return make_lrivf_ablation(method_id, dataset, seed=seed)
+        return make_livf_ablation(method_id, dataset, seed=seed)
     raise ValueError(f"Unsupported competitiveness method: {method}")
 
 
@@ -279,7 +279,7 @@ def _checkpoint_from_rows(
     *,
     dataset: str,
     seed: int,
-    method_id: str = "LRIVF+PQ",
+    method_id: str = "LIVF+PQ",
 ) -> Path | None:
     for row in rows:
         if (
@@ -331,7 +331,7 @@ def _validate_checkpoint_compatibility(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run the reproducible LRIVF paper competitiveness matrix.")
+    parser = argparse.ArgumentParser(description="Run the reproducible LIVF paper competitiveness matrix.")
     parser.add_argument("--datasets", default="glove10k")
     parser.add_argument("--methods", default=",".join(COMPETITIVENESS_METHODS))
     parser.add_argument("--data-root", default="data")
@@ -345,7 +345,7 @@ def main() -> None:
         "--router-checkpoint-summary",
         help=(
             "Optional all_datasets_summary.json containing completed router checkpoints. "
-            "Use a competitiveness summary for LRIVF+PQ ablations and an initialization "
+            "Use a competitiveness summary for LIVF+PQ ablations and an initialization "
             "summary for learned controls."
         ),
     )
@@ -379,7 +379,7 @@ def main() -> None:
                 row
                 for row in checkpoint_rows
                 if _norm_text(row.get("dataset")) == dataset
-                and _norm_text(row.get("method_id") or row.get("method")) in {"LRIVF", "LRIVF+PQ"}
+                and _norm_text(row.get("method_id") or row.get("method")) in {"LIVF", "LIVF+PQ"}
                 and _norm_int(row.get("seed")) in seeds
                 and _norm_text(row.get("operating_point_id")) == "balanced"
             ]
@@ -392,7 +392,7 @@ def main() -> None:
                 existing_rows + checkpoint_rows,
                 dataset=dataset,
                 seed=seed,
-                method_id="LRIVF+PQ",
+                method_id="LIVF+PQ",
             )
             if existing_checkpoint is not None:
                 checkpoints[seed] = existing_checkpoint
@@ -427,7 +427,7 @@ def main() -> None:
                     info(f"resume: {dataset}/{method_id}/seed{seed} -> {exp_dir.name} ({reason})")
                     rows.extend(resumed_rows)
                     all_new_rows.extend(resumed_rows)
-                    if method_id == "LRIVF+PQ":
+                    if method_id == "LIVF+PQ":
                         checkpoints[seed] = exp_dir
                     continue
                 if (exp_dir / "RUN_DONE.json").exists() and not valid:
@@ -460,7 +460,7 @@ def main() -> None:
                         checkpoint = checkpoints.get(seed)
                         if checkpoint is None:
                             raise RuntimeError(
-                                f"{method_id} requires the full LRIVF+PQ cell for {dataset}/seed{seed} "
+                                f"{method_id} requires the full LIVF+PQ cell for {dataset}/seed{seed} "
                                 "in the same run or a validated resumed summary."
                             )
                         _validate_checkpoint_compatibility(checkpoint, request)
@@ -505,7 +505,7 @@ def main() -> None:
                     completed_rows if len(completed_rows) > 1 else completed_rows[0],
                 )
                 mark_completed_cell(exp_dir, request, completed_rows)
-                if method_id == "LRIVF+PQ":
+                if method_id == "LIVF+PQ":
                     checkpoints[seed] = exp_dir
                 rows.extend(completed_rows)
                 all_new_rows.extend(completed_rows)

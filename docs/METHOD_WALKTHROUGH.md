@@ -1,4 +1,4 @@
-# Method Walkthrough: LRIVF and LRIVF+PQ from First Principles
+# Method Walkthrough: LIVF and LIVF+PQ from First Principles
 
 This document explains the final method surface from raw vectors to reported
 metrics. It is deliberately executable in spirit: every control signal is
@@ -38,7 +38,7 @@ Recall@k    = (1/Q) sum_{q=1}^Q Recall@k(q),                    (3)
 ```
 
 where `R_k(q)` is the returned ranking. A live server cannot observe Equation
-(2), because computing `NN_k(q)` would defeat ANN search. LRIVF therefore
+(2), because computing `NN_k(q)` would defeat ANN search. LIVF therefore
 uses router-score dispersion as a bounded control signal; it does not treat
 entropy as observed recall or as a calibrated probability of failure.
 
@@ -62,10 +62,10 @@ The method has three logically separate layers:
    neighbors, rather than merely reproducing the nearest-centroid label.
 2. **Bounded control:** confidence decides write-time replication and entropy
    decides query-time probe count.
-3. **Scoring representation:** LRIVF exact-scores the gathered union;
-   LRIVF+PQ applies a packed residual-PQ cascade before exact reranking.
+3. **Scoring representation:** LIVF exact-scores the gathered union;
+   LIVF+PQ applies a packed residual-PQ cascade before exact reranking.
 
-This separation is important. LRIVF and LRIVF+PQ share the same learned
+This separation is important. LIVF and LIVF+PQ share the same learned
 routing idea but occupy different compute/storage points.
 
 ## 3. Classical and learned controls
@@ -126,14 +126,14 @@ throughput are reported under the same explicit contract as the other methods.
 
 | Stable ID | Router and materialization | Final scoring path | Intended tradeoff |
 |---|---|---|---|
-| `LRIVF` | one semantic router; confidence-bounded postings; entropy probing | exact-score the full candidate union | smaller method-owned structure, greater exact work |
-| `LRIVF+PQ` | same learned controls plus a deterministic memory-aware planner | packed residual-PQ prefix cascade, then exact rerank | additional PQ bytes, less full-depth scoring, higher throughput potential |
-| `LRIVF+PQ-CodesOnly` | identical learned controls and packed-PQ cascade | terminal ADC top-k; no exact rerank | raw-vector-free serving with PQ ranking error |
+| `LIVF` | one semantic router; confidence-bounded postings; entropy probing | exact-score the full candidate union | smaller method-owned structure, greater exact work |
+| `LIVF+PQ` | same learned controls plus a deterministic memory-aware planner | packed residual-PQ prefix cascade, then exact rerank | additional PQ bytes, less full-depth scoring, higher throughput potential |
+| `LIVF+PQ-CodesOnly` | identical learned controls and packed-PQ cascade | terminal ADC top-k; no exact rerank | raw-vector-free serving with PQ ranking error |
 
 The `M` means **memory-aware and multi-stage**. It does not claim that
-LRIVF+PQ's method directory is smaller than LRIVF's. LRIVF stores no PQ
-codes; LRIVF+PQ intentionally spends codebook/code bytes to reduce query work.
-LRIVF needs raw vectors for candidate scoring and LRIVF+PQ for exact reranking. LRIVF+PQ-CodesOnly returns terminal ADC top-k from the same cascade and requires no raw-vector store.
+LIVF+PQ's method directory is smaller than LIVF's. LIVF stores no PQ
+codes; LIVF+PQ intentionally spends codebook/code bytes to reduce query work.
+LIVF needs raw vectors for candidate scoring and LIVF+PQ for exact reranking. LIVF+PQ-CodesOnly returns terminal ADC top-k from the same cascade and requires no raw-vector store.
 
 Obsolete compressed wrappers and historical aliases are not accepted by the
 factory. A misspelled or retired method fails instead of silently executing a
@@ -342,10 +342,10 @@ centroids = 4Bd = 4*4*8 = 128 bytes,
 postings = 4(12)+8(B+1) = 48+40 = 88 bytes.
 ```
 
-The toy LRIVF method-owned core is therefore `172+128+88=388` bytes before
+The toy LIVF method-owned core is therefore `172+128+88=388` bytes before
 the external vector corpus is counted.
 
-## 6. LRIVF query path
+## 6. LIVF query path
 
 ### 6.1 Entropy-controlled probe count
 
@@ -432,7 +432,7 @@ C(q)={a,b,c,d,e,f,g,h,i},  |C(q)|=9.
 
 ### 6.3 Exact scoring and output
 
-LRIVF evaluates every `x in C(q)` using the dataset's exact distance:
+LIVF evaluates every `x in C(q)` using the dataset's exact distance:
 
 ```text
 R_k^A(q) = arg top-k smallest_{x in C(q)} D(q,x).               (25)
@@ -440,7 +440,7 @@ R_k^A(q) = arg top-k smallest_{x in C(q)} D(q,x).               (25)
 
 The native C++ batch kernel performs candidate collection, deduplication, exact
 scoring, and ranking. One top-100 output supplies Recall@1, Recall@10, and
-Recall@100. For LRIVF,
+Recall@100. For LIVF,
 
 ```text
 raw_candidates(q) = |C(q)|,
@@ -462,9 +462,9 @@ Recall@3=|{a,b,c} intersect {a,j,b}|/3=2/3=.6667,
 W_eq^A=|C(q)|=9.
 ```
 
-## 7. LRIVF+PQ build path
+## 7. LIVF+PQ build path
 
-LRIVF+PQ first completes Sections 5.1–5.5. It then builds a deterministic,
+LIVF+PQ first completes Sections 5.1–5.5. It then builds a deterministic,
 residual-PQ scoring representation; there is no second MLP.
 
 ### 7.1 Memory-aware subquantizer selection
@@ -596,7 +596,7 @@ PQ training. They require no held-out retrieval run.
 `A_train=.35(.20)+.65(.50)=.395`. The example keeps the declared hand-sized
 interval `[f_lo,f_hi]=[.30,.88]` for the query calculations below.
 
-At this point LRIVF+PQ's additional toy PQ core is fully accountable:
+At this point LIVF+PQ's additional toy PQ core is fully accountable:
 
 ```text
 packed codes=10 bytes, codebook=128 bytes,
@@ -606,14 +606,14 @@ additional PQ core=210 bytes.
 
 Its method-owned toy total is `388+210=598` bytes.
 
-## 8. LRIVF+PQ query cascade
+## 8. LIVF+PQ query cascade
 
 ### 8.1 Shared routing and candidate collection
 
-LRIVF+PQ uses Equations (19)–(24), including the same default probe schedule
-and complete deduplicated candidate union as LRIVF.
+LIVF+PQ uses Equations (19)–(24), including the same default probe schedule
+and complete deduplicated candidate union as LIVF.
 
-**Running example.** LRIVF+PQ therefore begins with the same three probed
+**Running example.** LIVF+PQ therefore begins with the same three probed
 buckets and the same nine IDs `C(q)={a,b,c,d,e,f,g,h,i}`. Any later reduction
 comes from the scoring cascade, not a different router or hidden truncation.
 
@@ -753,12 +753,12 @@ a(.11), b(.17), c(.21), g(.24), e(.29), h(.47), d(.58).
 ```
 
 The four-item ADC shortlist is `{a,b,c,g}`. Exact reranking returns `{a,b,c}`,
-so LRIVF+PQ also obtains Recall@3 `=2/3`, but exact-scores four points rather
-than LRIVF's nine.
+so LIVF+PQ also obtains Recall@3 `=2/3`, but exact-scores four points rather
+than LIVF's nine.
 
 ### 8.6 Comparable work proxy
 
-Raw LRIVF+PQ candidates count survivors receiving resumed ADC, while LRIVF
+Raw LIVF+PQ candidates count survivors receiving resumed ADC, while LIVF
 candidates receive full exact distances. The analytical distance-scoring-
 equivalent proxy is therefore
 
@@ -782,14 +782,14 @@ W_eq^M=4+9(1/8)+7((2-1)/8)=4+1.125+.875=6.0.
 
 | Method | Recall@3 | Prefix-scored | Resumed ADC | Exact-scored | `W_eq` |
 |---|---:|---:|---:|---:|---:|
-| LRIVF | .6667 | 0 | 0 | 9 | 9.0 |
-| LRIVF+PQ | .6667 | 9 | 7 | 4 | 6.0 |
+| LIVF | .6667 | 0 | 0 | 9 | 9.0 |
+| LIVF+PQ | .6667 | 9 | 7 | 4 | 6.0 |
 
 This proxy describes scoring depth, not latency. The campaign separately
 measures `QPS=Q/t_total`; for example, 1,000 queries in `.40 s` give 2,500 QPS
 and `.40 ms/query`. Measured batch-1 and batch-256 timings remain authoritative.
 
-## 9. Causal LRIVF+PQ ablations
+## 9. Causal LIVF+PQ ablations
 
 Every ablation reuses byte-identical full-method router weights, IVF centroids,
 and training assignments for the same dataset and seed. Only the named
@@ -797,10 +797,10 @@ mechanism changes.
 
 | Stable ID | Intervention | Equations changed |
 |---|---|---|
-| `LRIVF+PQ-NoMultiAssign` | force one posting per point | Equation (17) becomes `A(x)={b_1}` |
-| `LRIVF+PQ-FixedProbe` | use a frozen rounded mean from the prior balanced schedule | replace Equations (19)–(22) with fixed `m` |
-| `LRIVF+PQ-NoCascade` | full ADC over the gathered union | remove Equations (47)–(53); use Equation (54) from block 1 for all candidates |
-| `LRIVF+PQ-StandardCodes` | fixed `M=16`, 8-bit codes | replace planner Equations (27)–(44) with the fixed representation |
+| `LIVF+PQ-NoMultiAssign` | force one posting per point | Equation (17) becomes `A(x)={b_1}` |
+| `LIVF+PQ-FixedProbe` | use a frozen rounded mean from the prior balanced schedule | replace Equations (19)–(22) with fixed `m` |
+| `LIVF+PQ-NoCascade` | full ADC over the gathered union | remove Equations (47)–(53); use Equation (54) from block 1 for all candidates |
+| `LIVF+PQ-StandardCodes` | fixed `M=16`, 8-bit codes | replace planner Equations (27)–(44) with the fixed representation |
 
 The fixed depths are GloVe 9 and SIFT/GIST/Deep1M 7. The fixed depth is written
 consistently to `probe_depth`, `m_base`, and `m_max`. Checkpoint lineage and
@@ -827,8 +827,8 @@ The campaign keeps the following quantities separate:
 10. `rss_serving_mb`: isolated resident process memory after load.
 
 IVFPQ has no external vector payload because it returns ADC-ranked results.
-IVFPQ+R and LRIVF+PQ require that payload for exact shortlist reranking, and
-LRIVF requires it to exact-score its candidate union.
+IVFPQ+R and LIVF+PQ require that payload for exact shortlist reranking, and
+LIVF requires it to exact-score its candidate union.
 
 **Running example.** One float32 copy of the toy corpus occupies
 
@@ -837,7 +837,7 @@ S_vectors=4Nd=4*10*8=320 bytes.
 ```
 
 Both proposed methods therefore add that external payload to their method-owned
-totals: toy LRIVF serves `388+320=708` bytes and toy LRIVF+PQ serves
+totals: toy LIVF serves `388+320=708` bytes and toy LIVF+PQ serves
 `598+320=918` bytes under this header-free illustration. Production values use
 serialized manifests and isolated RSS, not these hand-counted approximations.
 

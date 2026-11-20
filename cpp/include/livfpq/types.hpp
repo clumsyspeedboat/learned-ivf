@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace lrivfpq {
+namespace livfpq {
 
 /// Signed 64-bit index/stride type used throughout the core (element counts).
 using idx_t = std::int64_t;
@@ -97,4 +97,4 @@ enum class Metric : int {
     kL2 = 1      ///< Rank by negative squared L2 distance (from precomputed norms).
 };
 
-}  // namespace lrivfpq
+}  // namespace livfpq

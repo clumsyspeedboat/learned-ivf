@@ -17,10 +17,10 @@ from collect import load_rows, num  # noqa: E402
 from hypotheses import (DATASETS, LABEL, METRIC_COL, METRIC_LABEL, METRIC_SUFFIX, MISSING,  # noqa: E402
                         build_curves, fmt, fmtw, pairs)
 
-PQ = "LRIVF+PQ"
-FIXED, RANK, RANK1 = "LRIVF+PQ-FixedProbe", "LRIVF+PQ-RankProbe", "LRIVF+PQ-RankProbeA1"
-CAPPED, NOCOPY, REPAIRED = "LRIVF+PQ-CappedLists", "LRIVF+PQ-NoCopiesSameLists", "LRIVF+PQ-Repaired"
-HYBRID, RECIPE, IVFPQR = "LRIVF+PQ-GeoSpillReplicate", "GeoRecipe+PQ", "IVFPQ+R"
+PQ = "LIVF+PQ"
+FIXED, RANK, RANK1 = "LIVF+PQ-FixedProbe", "LIVF+PQ-RankProbe", "LIVF+PQ-RankProbeA1"
+CAPPED, NOCOPY, REPAIRED = "LIVF+PQ-CappedLists", "LIVF+PQ-NoCopiesSameLists", "LIVF+PQ-Repaired"
+HYBRID, RECIPE, IVFPQR = "LIVF+PQ-GeoSpillReplicate", "GeoRecipe+PQ", "IVFPQ+R"
 # (id, A, B, question)
 HYPS = [
     ("X1", CAPPED, PQ, "Does capping the served lists help?"),
@@ -32,8 +32,8 @@ HYPS = [
     ("X6", RECIPE, IVFPQR, "Geometric recipe vs IVF-PQ+R"),
     ("X7", REPAIRED, IVFPQR, "Repaired vs IVF-PQ+R"),
 ]
-LIST_COLS = ["dataset", "seed", "n", "nlists", "kmeans_sum_n2_over_n", "lrivf_sum_n2_over_n",
-             "capped_sum_n2_over_n", "lrivf_over_kmeans", "capped_over_kmeans", "cap", "max_list",
+LIST_COLS = ["dataset", "seed", "n", "nlists", "kmeans_sum_n2_over_n", "livf_sum_n2_over_n",
+             "capped_sum_n2_over_n", "livf_over_kmeans", "capped_over_kmeans", "cap", "max_list",
              "overflow_points", "fallback_points", "top1_kept_fraction", "empty_lists"]
 
 
@@ -69,8 +69,8 @@ def list_rows(rows):
         ek, el, ec = (_sum_n2_over_n(a, nlists) for a in (km, lr, capped))
         out.append({
             "dataset": ds, "seed": s, "n": int(capped.shape[0]), "nlists": nlists,
-            "kmeans_sum_n2_over_n": ek, "lrivf_sum_n2_over_n": el, "capped_sum_n2_over_n": ec,
-            "lrivf_over_kmeans": el / ek, "capped_over_kmeans": ec / ek, "cap": cs["cap"],
+            "kmeans_sum_n2_over_n": ek, "livf_sum_n2_over_n": el, "capped_sum_n2_over_n": ec,
+            "livf_over_kmeans": el / ek, "capped_over_kmeans": ec / ek, "cap": cs["cap"],
             "max_list": cs["max_list"], "overflow_points": cs["overflow_points"],
             "fallback_points": cs["fallback_points"], "top1_kept_fraction": cs["top1_kept_fraction"],
             "empty_lists": cs["empty_lists"],
@@ -91,11 +91,11 @@ def checks(root: Path, rows, paper_root: Path):
     bad = [f"{st}/{ds}/{m}/seed{s}" for st, ds, m, s, _p, stamp, _d in plan if not Path(stamp).exists()]
     res.append(("A1 every planned cell has a .done stamp", not bad, ", ".join(bad[:10])))
 
-    # A2 reproduction of the paper campaign's LR-IVF numbers
+    # A2 reproduction of the paper campaign's L-IVF numbers
     bad, seen = [], 0
     paper_rows_path = paper_root / "exports" / "rows.csv"
     if not paper_rows_path.exists():
-        res.append(("A2 LRIVF+PQ reproduces the paper campaign", False, f"missing {paper_rows_path}"))
+        res.append(("A2 LIVF+PQ reproduces the paper campaign", False, f"missing {paper_rows_path}"))
     else:
         paper = {}
         for r in load_rows(paper_rows_path):
@@ -115,7 +115,7 @@ def checks(root: Path, rows, paper_root: Path):
             if dr > 0.01 or abs(wa - wb) > 0.10 * wb:
                 bad.append(f"{key}: recall {num(r['recall_at_10']):.4f} vs {num(ref['recall_at_10']):.4f}, "
                            f"work {wa:.1f} vs {wb:.1f}")
-        res.append(("A2 LRIVF+PQ reproduces the paper campaign (|dRecall@10| <= 0.01, work within 10%)",
+        res.append(("A2 LIVF+PQ reproduces the paper campaign (|dRecall@10| <= 0.01, work within 10%)",
                     not bad and seen > 0, "; ".join(bad[:5])))
 
     # A3 copy budget
@@ -131,7 +131,7 @@ def checks(root: Path, rows, paper_root: Path):
             seen += 1
             if ref is None or v is None or v != ref:
                 bad.append(f"{ds}/{m}/seed{s}: {v} vs {ref}")
-    res.append(("A3 copy budget of Repaired and GeoRecipe+PQ equals LRIVF+PQ's", not bad and seen > 0,
+    res.append(("A3 copy budget of Repaired and GeoRecipe+PQ equals LIVF+PQ's", not bad and seen > 0,
                 "; ".join(bad[:5])))
 
     # A4 probe budget
@@ -161,7 +161,7 @@ def checks(root: Path, rows, paper_root: Path):
                 bad.append(f"{ds}/seed{s}: {int(np.count_nonzero(a != b))} primaries differ")
         except Exception as exc:  # noqa: BLE001
             bad.append(f"{ds}/seed{s}: {exc}")
-    res.append(("A5 NoCopiesSameLists primaries equal LRIVF+PQ's exactly", not bad and seen > 0, "; ".join(bad[:5])))
+    res.append(("A5 NoCopiesSameLists primaries equal LIVF+PQ's exactly", not bad and seen > 0, "; ".join(bad[:5])))
 
     # A6 capping
     bad, seen = [], 0
@@ -191,9 +191,9 @@ def checks(root: Path, rows, paper_root: Path):
         ref = work.get((ds, PQ, s))
         seen += 1
         if not ref or max(ws) < 1.10 * min(ref):
-            bad.append(f"{ds}/seed{s}: max NoCopiesSameLists work {max(ws):.1f} vs 1.10 x min LRIVF+PQ work "
+            bad.append(f"{ds}/seed{s}: max NoCopiesSameLists work {max(ws):.1f} vs 1.10 x min LIVF+PQ work "
                        f"{1.10 * min(ref) if ref else float('nan'):.1f}")
-    res.append(("A7 NoCopiesSameLists max work >= 1.10 x LRIVF+PQ min work", not bad and seen > 0,
+    res.append(("A7 NoCopiesSameLists max work >= 1.10 x LIVF+PQ min work", not bad and seen > 0,
                 "; ".join(bad[:5])))
 
     # A8 lineage
@@ -211,7 +211,7 @@ def checks(root: Path, rows, paper_root: Path):
                 bad.append(f"{r['dataset']}/{r['method_id']}/seed{r['seed']}: {src}")
         except Exception as exc:  # noqa: BLE001
             bad.append(f"{r['dataset']}/{r['method_id']}: {exc}")
-    res.append(("A8 lineage names the main LRIVF+PQ cell of this campaign, dataset and seed", not bad and seen > 0,
+    res.append(("A8 lineage names the main LIVF+PQ cell of this campaign, dataset and seed", not bad and seen > 0,
                 "; ".join(bad[:5])))
 
     # A9 sanity

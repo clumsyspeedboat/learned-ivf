@@ -111,7 +111,7 @@ def test_shared_init_loads_kmeans_and_pq_state(tmp_path):
 
 
 def test_factorial_cells_differ_only_in_declared_decisions():
-    base = make_router_method("LRIVF+PQ", "glove10k").cfg
+    base = make_router_method("LIVF+PQ", "glove10k").cfg
     km_mlp = make_router_method("Factorial-KMeansLists-MLP", "glove10k").cfg
     ll_cent = make_router_method("Factorial-LearnedLists-Centroid", "glove10k").cfg
     ll_mlp = make_router_method("Factorial-LearnedLists-MLP", "glove10k").cfg
@@ -125,20 +125,20 @@ def test_factorial_cells_differ_only_in_declared_decisions():
     for m in ("GeoRecipe+PQ-C0", "GeoRecipe+PQ-C10", "GeoRecipe+PQ-C25", "GeoRecipe+PQ-C50", "GeoRecipe+PQ-NoCascade"):
         assert make_router_method(m, "glove10k").cfg.query_routing == "kmeans_centroids"
     assert make_router_method("GeoRecipe+PQ-NoCascade", "glove10k").cfg.pq_prefilter_enabled is False
-    assert make_router_method("LRIVF+PQ-R2", "glove10k").cfg.max_assignments == 2
-    assert make_router_method("LRIVF+PQ-Tau090", "glove10k").cfg.assignment_threshold == 0.9
+    assert make_router_method("LIVF+PQ-R2", "glove10k").cfg.max_assignments == 2
+    assert make_router_method("LIVF+PQ-Tau090", "glove10k").cfg.assignment_threshold == 0.9
 
 
 @pytest.mark.parametrize("method", [
     "GeoRecipe+PQ", "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C10", "GeoRecipe+PQ-C25", "GeoRecipe+PQ-C50",
     "GeoRecipe+PQ-NoCascade", "Factorial-KMeansLists-MLP", "Factorial-LearnedLists-Centroid",
-    "Factorial-LearnedLists-MLP", "LRIVF+PQ-Tau050", "LRIVF+PQ-Tau090", "LRIVF+PQ-R2", "LRIVF+PQ-R4",
+    "Factorial-LearnedLists-MLP", "LIVF+PQ-Tau050", "LIVF+PQ-Tau090", "LIVF+PQ-R2", "LIVF+PQ-R4",
 ])
 def test_causal_contract_of_every_new_checkpoint_ablation(method):
     import json
     from dataclasses import asdict
 
-    full = make_router_method("LRIVF+PQ", "glove10k", seed=0).cfg
+    full = make_router_method("LIVF+PQ", "glove10k", seed=0).cfg
     variant = make_router_method(method, "glove10k", seed=0).cfg
     source = json.loads(json.dumps(asdict(full), default=str))
     contract = rf._ablation_config_contract(source_cfg=source, resolved_cfg=variant)

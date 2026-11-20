@@ -1,11 +1,11 @@
 /**
  * @file module.cpp
- * @brief pybind11 binding for the LRIVF+PQ native serving core.
+ * @brief pybind11 binding for the LIVF+PQ native serving core.
  *
  * This is the only translation unit that includes Python/NumPy headers. Its
  * job is marshalling: it coerces NumPy arrays into the core's pointer+stride
  * views, releases the GIL around the batched search, and turns a failed core
- * @ref lrivfpq::Status into a Python exception. All numerical work lives in
+ * @ref livfpq::Status into a Python exception. All numerical work lives in
  * the Python-free core under @c cpp/.
  *
  * The exported function names, argument order, dtypes, output shapes, and error
@@ -23,15 +23,15 @@
 #include <string>
 #include <vector>
 
-#include "lrivfpq/adc.hpp"
-#include "lrivfpq/candidates.hpp"
-#include "lrivfpq/format.hpp"
-#include "lrivfpq/rerank.hpp"
-#include "lrivfpq/search.hpp"
+#include "livfpq/adc.hpp"
+#include "livfpq/candidates.hpp"
+#include "livfpq/format.hpp"
+#include "livfpq/rerank.hpp"
+#include "livfpq/search.hpp"
 
 namespace py = pybind11;
-using lrivfpq::idx_t;
-using lrivfpq::LookupView;
+using livfpq::idx_t;
+using livfpq::LookupView;
 
 namespace {
 
@@ -58,8 +58,8 @@ idx_t elem_stride(const CArray<T>& arr, int dim) {
 }
 
 /// @brief Map the Python @c metric_kind flag (1 = L2) to the core enum.
-lrivfpq::Metric to_metric(int metric_kind) {
-    return metric_kind == 1 ? lrivfpq::Metric::kL2 : lrivfpq::Metric::kInner;
+livfpq::Metric to_metric(int metric_kind) {
+    return metric_kind == 1 ? livfpq::Metric::kL2 : livfpq::Metric::kInner;
 }
 
 /**
@@ -72,7 +72,7 @@ lrivfpq::Metric to_metric(int metric_kind) {
  * @param lookups            The Python list of @c (offsets, ids) tuples.
  * @param[out] owned_offsets Keeps the coerced offset arrays alive.
  * @param[out] owned_ids     Keeps the coerced id arrays alive.
- * @param[out] views         The resulting @ref lrivfpq::LookupView list.
+ * @param[out] views         The resulting @ref livfpq::LookupView list.
  * @throws pybind11::type_error  if an entry is not a 2-tuple.
  * @throws pybind11::value_error if offsets or ids are not rank-1.
  */
@@ -145,7 +145,7 @@ py::object collect_candidates_cpp(py::object topm_obj, py::object lookups_obj, i
 
     std::vector<std::int32_t> selected;
     try {
-        selected = lrivfpq::collect_candidates_all(
+        selected = livfpq::collect_candidates_all(
             topm.data(), reps, m, elem_stride(topm, 0), elem_stride(topm, 1), views, min_reps, buffer);
     } catch (const std::exception& exc) {
         throw py::value_error(exc.what());
@@ -200,16 +200,16 @@ py::object adc_score_cpp(
     if (n_subq > 0 && n_subq < m) {
         m = n_subq;
     }
-    if (!lrivfpq::format::bits_valid(pq_bits)) {
+    if (!livfpq::format::bits_valid(pq_bits)) {
         throw py::value_error("pq_bits must be in [1, 8]");
     }
-    if (!lrivfpq::format::width_ok(m_codes, m, pq_bits)) {
+    if (!livfpq::format::width_ok(m_codes, m, pq_bits)) {
         throw py::value_error("PQ code matrix is too narrow for pq_bits and pq_m");
     }
 
     std::vector<float> scores;
     try {
-        scores = lrivfpq::adc_score_rows(
+        scores = livfpq::adc_score_rows(
             table_stack.data(), n_tables, elem_stride(table_stack, 0), elem_stride(table_stack, 1),
             table_idx.data(), codes.data(), elem_stride(codes, 0), elem_stride(codes, 1),
             n, m, ksub, pq_bits);
@@ -223,16 +223,16 @@ py::object adc_score_cpp(
 }
 
 /**
- * @brief Binding for @c search_lrivfpq_batch_cpp: the full LRIVF+PQ
+ * @brief Binding for @c search_livfpq_batch_cpp: the full LIVF+PQ
  *        serving pipeline over a query batch.
  *
  * Coerces every input array, replicates the historical shape/dtype validation
- * (see the @ref module.cpp file note), packs the @ref lrivfpq::MadaptBatchInput
+ * (see the @ref module.cpp file note), packs the @ref livfpq::MadaptBatchInput
  * struct, allocates the six output arrays, then runs
- * @ref lrivfpq::search_lrivfpq_batch with the GIL released.
+ * @ref livfpq::search_livfpq_batch with the GIL released.
  *
  * The 25 positional arguments mirror the old extension exactly; see
- * @ref lrivfpq::MadaptBatchInput for the per-field meaning of @p metric_kind
+ * @ref livfpq::MadaptBatchInput for the per-field meaning of @p metric_kind
  * through @p keep_hi.
  *
  * @return A 7-tuple @c (retrieved, candidate_counts, pre_counts, rerank_counts,
@@ -240,7 +240,7 @@ py::object adc_score_cpp(
  * @throws pybind11::value_error / pybind11::type_error on malformed inputs.
  * @throws std::runtime_error (Python @c RuntimeError) if the core search fails.
  */
-py::object search_lrivfpq_batch_cpp(
+py::object search_livfpq_batch_cpp(
         py::object queries_obj,
         py::object topm_obj,
         py::object probe_counts_obj,
@@ -309,10 +309,10 @@ py::object search_lrivfpq_batch_cpp(
     const idx_t pq_m = static_cast<idx_t>(pq_codebooks.shape(0));
     const idx_t ksub = static_cast<idx_t>(pq_codebooks.shape(1));
     const idx_t dsub = static_cast<idx_t>(pq_codebooks.shape(2));
-    if (!lrivfpq::format::bits_valid(pq_bits)) {
+    if (!livfpq::format::bits_valid(pq_bits)) {
         throw py::value_error("pq_bits must be in [1, 8]");
     }
-    if (!lrivfpq::format::width_ok(static_cast<idx_t>(pq_codes.shape(1)), pq_m, pq_bits)) {
+    if (!livfpq::format::width_ok(static_cast<idx_t>(pq_codes.shape(1)), pq_m, pq_bits)) {
         throw py::value_error("PQ code matrix is too narrow for pq_bits and pq_m");
     }
     if (pq_codes.shape(0) != ivf_list_ids.shape(0)) {
@@ -347,7 +347,7 @@ py::object search_lrivfpq_batch_cpp(
     py::array_t<float> keep_used(batch_n);
     py::array_t<float> ambiguity(batch_n);
 
-    lrivfpq::MadaptBatchInput in;
+    livfpq::MadaptBatchInput in;
     in.queries = queries.data();
     in.batch_n = batch_n;
     in.q_dim = q_dim;
@@ -399,11 +399,11 @@ py::object search_lrivfpq_batch_cpp(
     in.return_candidates_k = return_candidates_k;
     in.exact_rerank = exact_rerank;
     in.pq_bits = pq_bits;
-    in.keep_mode = keep_mode == 1 ? lrivfpq::KeepMode::kDifficulty : lrivfpq::KeepMode::kFraction;
+    in.keep_mode = keep_mode == 1 ? livfpq::KeepMode::kDifficulty : livfpq::KeepMode::kFraction;
     in.keep_lo = keep_lo;
     in.keep_hi = keep_hi;
 
-    lrivfpq::MadaptBatchOutput out;
+    livfpq::MadaptBatchOutput out;
     out.retrieved = retrieved.mutable_data();
     out.candidate_counts = candidate_counts.mutable_data();
     out.pre_counts = pre_counts.mutable_data();
@@ -411,11 +411,11 @@ py::object search_lrivfpq_batch_cpp(
     out.keep_used = keep_used.mutable_data();
     out.ambiguity = ambiguity.mutable_data();
 
-    lrivfpq::MadaptTimings timings;
-    lrivfpq::Status status;
+    livfpq::MadaptTimings timings;
+    livfpq::Status status;
     {
         py::gil_scoped_release release;
-        status = lrivfpq::search_lrivfpq_batch(in, out, timings);
+        status = livfpq::search_livfpq_batch(in, out, timings);
     }
     if (!status.ok) {
         throw std::runtime_error(status.message.empty() ? "native batch search failed" : status.message);
@@ -430,7 +430,7 @@ py::object search_lrivfpq_batch_cpp(
 }
 
 /** Raw-vector-free binding for terminal ADC ranking. */
-py::object search_lrivfpq_codes_batch_cpp(
+py::object search_livfpq_codes_batch_cpp(
         py::object queries_obj,
         py::object topm_obj,
         py::object probe_counts_obj,
@@ -460,7 +460,7 @@ py::object search_lrivfpq_codes_batch_cpp(
     py::array_t<float> empty_train(
         std::vector<py::ssize_t>{static_cast<py::ssize_t>(0), queries.shape(1)});
     py::array_t<float> empty_norms(0);
-    return search_lrivfpq_batch_cpp(
+    return search_livfpq_batch_cpp(
         queries_obj,
         topm_obj,
         probe_counts_obj,
@@ -493,8 +493,8 @@ py::object search_lrivfpq_codes_batch_cpp(
  * @brief Binding for @c search_exact_batch_cpp: the uncompressed serving path
  *        (collect probed union, exact-rank) over a query batch.
  *
- * Coerces inputs, packs @ref lrivfpq::ExactBatchInput, allocates the two
- * output arrays, then runs @ref lrivfpq::search_exact_batch with the GIL
+ * Coerces inputs, packs @ref livfpq::ExactBatchInput, allocates the two
+ * output arrays, then runs @ref livfpq::search_exact_batch with the GIL
  * released. The 10 positional arguments mirror the old extension exactly.
  *
  * @return A 3-tuple @c (retrieved, candidate_counts, timing_dict) matching the
@@ -555,7 +555,7 @@ py::object search_exact_batch_cpp(
     py::array_t<std::int32_t> retrieved({batch_n, static_cast<idx_t>(k)});
     py::array_t<std::int32_t> candidate_counts(batch_n);
 
-    lrivfpq::ExactBatchInput in;
+    livfpq::ExactBatchInput in;
     in.queries = queries.data();
     in.batch_n = batch_n;
     in.q_dim = q_dim;
@@ -579,15 +579,15 @@ py::object search_exact_batch_cpp(
     in.min_reps = min_reps;
     in.buffer = buffer;
 
-    lrivfpq::ExactBatchOutput out;
+    livfpq::ExactBatchOutput out;
     out.retrieved = retrieved.mutable_data();
     out.candidate_counts = candidate_counts.mutable_data();
 
-    lrivfpq::ExactTimings timings;
-    lrivfpq::Status status;
+    livfpq::ExactTimings timings;
+    livfpq::Status status;
     {
         py::gil_scoped_release release;
-        status = lrivfpq::search_exact_batch(in, out, timings);
+        status = livfpq::search_exact_batch(in, out, timings);
     }
     if (!status.ok) {
         throw std::runtime_error(status.message.empty() ? "native exact batch search failed" : status.message);
@@ -602,15 +602,15 @@ py::object search_exact_batch_cpp(
 }  // namespace
 
 /**
- * @brief Define the @c lrivfpq_native extension module.
+ * @brief Define the @c livfpq_native extension module.
  *
  * Exposes the four serving entry points under the same names, keyword argument
  * order, and positional-call compatibility as the historical
  * @c methods._cpp_ops extension, so @c methods/router_family.py can import this
  * module in its place unchanged.
  */
-PYBIND11_MODULE(lrivfpq_native, mod) {
-    mod.doc() = "C++ hot-path backend for LRIVF+PQ query serving (pybind11).";
+PYBIND11_MODULE(livfpq_native, mod) {
+    mod.doc() = "C++ hot-path backend for LIVF+PQ query serving (pybind11).";
 
     mod.def("collect_candidates_cpp", &collect_candidates_cpp,
             py::arg("topm"), py::arg("lookups"), py::arg("min_reps"), py::arg("buffer"),
@@ -621,7 +621,7 @@ PYBIND11_MODULE(lrivfpq_native, mod) {
             py::arg("n_subq") = -1, py::arg("pq_bits") = 8,
             "Score PQ codes with ADC tables.");
 
-    mod.def("search_lrivfpq_batch_cpp", &search_lrivfpq_batch_cpp,
+    mod.def("search_livfpq_batch_cpp", &search_livfpq_batch_cpp,
             py::arg("queries"), py::arg("topm"), py::arg("probe_counts"), py::arg("keep_ctrl"),
             py::arg("lookups"), py::arg("train"), py::arg("train_sq_norms"), py::arg("ivf_list_ids"),
             py::arg("ivf_centroids"), py::arg("pq_codebooks"), py::arg("pq_codes"), py::arg("dim_perm"),
@@ -629,9 +629,9 @@ PYBIND11_MODULE(lrivfpq_native, mod) {
             py::arg("prefilter_enabled"), py::arg("prefix_subq"), py::arg("prefilter_min_candidates"),
             py::arg("return_candidates_k"), py::arg("pq_bits"), py::arg("keep_mode"), py::arg("keep_lo"),
             py::arg("keep_hi"), py::arg("exact_rerank") = true,
-            "Search a batch through the LRIVF+PQ C++ serving path.");
+            "Search a batch through the LIVF+PQ C++ serving path.");
 
-    mod.def("search_lrivfpq_codes_batch_cpp", &search_lrivfpq_codes_batch_cpp,
+    mod.def("search_livfpq_codes_batch_cpp", &search_livfpq_codes_batch_cpp,
             py::arg("queries"), py::arg("topm"), py::arg("probe_counts"), py::arg("keep_ctrl"),
             py::arg("lookups"), py::arg("ivf_list_ids"), py::arg("ivf_centroids"),
             py::arg("pq_codebooks"), py::arg("pq_codes"), py::arg("dim_perm"), py::arg("adc_precomp"),

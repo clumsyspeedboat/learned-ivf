@@ -1,11 +1,11 @@
-#include "lrivfpq/rerank.hpp"
+#include "livfpq/rerank.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <stdexcept>
 #include <utility>
 
-namespace lrivfpq {
+namespace livfpq {
 
 void select_smallest_items(std::vector<ScoredCandidate>& items, int keep_n) {
     const int n = static_cast<int>(items.size());
@@ -131,4 +131,4 @@ std::vector<std::int32_t> select_top_exact(
     return out;
 }
 
-}  // namespace lrivfpq
+}  // namespace livfpq

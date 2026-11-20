@@ -18,12 +18,12 @@ from addon_report import hypothesis_pass  # noqa: E402
 from collect import load_rows, num  # noqa: E402
 from hypotheses import DATASETS, LABEL, METRIC_COL, build_curves, fmt, fmtw, pairs  # noqa: E402
 
-PQ = "LRIVF+PQ"
+PQ = "LIVF+PQ"
 RECIPE, C0, C10, C25, C50 = "GeoRecipe+PQ", "GeoRecipe+PQ-C0", "GeoRecipe+PQ-C10", "GeoRecipe+PQ-C25", "GeoRecipe+PQ-C50"
 RECIPE_NC = "GeoRecipe+PQ-NoCascade"
 KM_MLP, LL_CENT, LL_MLP = "Factorial-KMeansLists-MLP", "Factorial-LearnedLists-Centroid", "Factorial-LearnedLists-MLP"
 IVFPQR, FASTSCAN, HNSW = "IVFPQ+R", "IVFPQFS+R", "HNSW"
-SENS = ["LRIVF+PQ-Tau050", "LRIVF+PQ-Tau090", "LRIVF+PQ-R2", "LRIVF+PQ-R4"]
+SENS = ["LIVF+PQ-Tau050", "LIVF+PQ-Tau090", "LIVF+PQ-R2", "LIVF+PQ-R4"]
 RERANK_METHODS = {IVFPQR, FASTSCAN}
 EXEMPT_B5 = {"ScaNN"}
 
@@ -39,7 +39,7 @@ HYPS = [
     ("Y5", RECIPE, HNSW, "descriptive"),
     ("Y6", RECIPE, IVFPQR, "headline vs tuned re-rank depth"),
 ]
-SENS_HYPS = [(f"S{i + 1}", m, PQ, f"{m} vs LRIVF+PQ") for i, m in enumerate(SENS)]
+SENS_HYPS = [(f"S{i + 1}", m, PQ, f"{m} vs LIVF+PQ") for i, m in enumerate(SENS)]
 # Step 2 predictions (fixed in advance): id -> (direction text, needs SUPPORTED on >= 3 of 4 corpora or None)
 PREDICTIONS = {
     "Z1": "k-means lists beat learned lists under centroid routing: SUPPORTED on >= 3 of 4",
@@ -241,7 +241,7 @@ def checks(root: Path, rows, rep, addon_root: Path, paper_root: Path):
     bad, seen = [], 0
     ref_path = addon_root / "exports" / "rows.csv"
     if not ref_path.exists():
-        res.append(("B2 LRIVF+PQ and GeoRecipe+PQ reproduce the add-on campaign", False, f"missing {ref_path}"))
+        res.append(("B2 LIVF+PQ and GeoRecipe+PQ reproduce the add-on campaign", False, f"missing {ref_path}"))
     else:
         ref = {}
         for r in load_rows(ref_path):
@@ -258,7 +258,7 @@ def checks(root: Path, rows, rep, addon_root: Path, paper_root: Path):
             dr = abs(num(r["recall_at_10"]) - num(ref[key]["recall_at_10"]))
             if a is None or b is None or dr > 0.01 or abs(a - b) > 0.10 * b:
                 bad.append(f"{key}: recall {r['recall_at_10']} vs {ref[key]['recall_at_10']}, work {a} vs {b}")
-        res.append(("B2 LRIVF+PQ and GeoRecipe+PQ reproduce the add-on campaign (|dR| <= 0.01, work within 10%)",
+        res.append(("B2 LIVF+PQ and GeoRecipe+PQ reproduce the add-on campaign (|dR| <= 0.01, work within 10%)",
                     not bad and seen > 0, "; ".join(bad[:5])))
 
     # B3 copy budgets
@@ -280,8 +280,8 @@ def checks(root: Path, rows, rep, addon_root: Path, paper_root: Path):
             ref = rep.get((ds, PQ, s))
             seen += 1
             if ref is None or int(v["extra_copies"]) != int(ref["extra_copies"]):
-                bad.append(f"{ds}/{m}/seed{s}: {v['extra_copies']} vs LRIVF+PQ {None if ref is None else ref['extra_copies']}")
-    res.append(("B3 copy budgets (C0 none, Cx round(x*N)*(A-1), inherited equals LRIVF+PQ's)", not bad and seen > 0,
+                bad.append(f"{ds}/{m}/seed{s}: {v['extra_copies']} vs LIVF+PQ {None if ref is None else ref['extra_copies']}")
+    res.append(("B3 copy budgets (C0 none, Cx round(x*N)*(A-1), inherited equals LIVF+PQ's)", not bad and seen > 0,
                 "; ".join(bad[:5])))
 
     # B4 dense classical rows vs paper at default operating points
@@ -329,7 +329,7 @@ def checks(root: Path, rows, rep, addon_root: Path, paper_root: Path):
                 bad.append(f"{r['dataset']}/{r['method_id']}/seed{r['seed']}: {src}")
         except Exception as exc:  # noqa: BLE001
             bad.append(f"{r['dataset']}/{r['method_id']}: {exc}")
-    res.append(("B6 lineage names the main LRIVF+PQ cell of this campaign, dataset and seed", not bad and seen > 0,
+    res.append(("B6 lineage names the main LIVF+PQ cell of this campaign, dataset and seed", not bad and seen > 0,
                 "; ".join(bad[:5])))
 
     # B7 sanity
@@ -351,9 +351,9 @@ def checks(root: Path, rows, rep, addon_root: Path, paper_root: Path):
         if any(e[m] is None for m in SENS):
             continue
         seen += 1
-        if not (e["LRIVF+PQ-Tau050"] < e[PQ] < e["LRIVF+PQ-Tau090"] and e["LRIVF+PQ-R2"] < e[PQ] < e["LRIVF+PQ-R4"]):
+        if not (e["LIVF+PQ-Tau050"] < e[PQ] < e["LIVF+PQ-Tau090"] and e["LIVF+PQ-R2"] < e[PQ] < e["LIVF+PQ-R4"]):
             bad.append(f"{ds}: {e}")
-    res.append(("B8 extra copies monotone: Tau050 < LRIVF+PQ < Tau090 and R2 < LRIVF+PQ < R4", not bad and seen > 0,
+    res.append(("B8 extra copies monotone: Tau050 < LIVF+PQ < Tau090 and R2 < LIVF+PQ < R4", not bad and seen > 0,
                 "; ".join(bad[:5])))
 
     # B9 re-rank depth
@@ -433,7 +433,7 @@ def checks(root: Path, rows, rep, addon_root: Path, paper_root: Path):
             seen += 1
             if not np.array_equal(arr(ds, m, s, "point_to_buckets.npy")[:, 0], arr(ds, PQ, s, "point_to_buckets.npy")[:, 0]):
                 bad.append(f"{ds}/seed{s}")
-    res.append(("F5 Factorial-LearnedLists-MLP primaries equal the main LRIVF+PQ cell's", not bad and seen > 0,
+    res.append(("F5 Factorial-LearnedLists-MLP primaries equal the main LIVF+PQ cell's", not bad and seen > 0,
                 ", ".join(bad[:5])))
     return res
 

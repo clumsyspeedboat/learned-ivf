@@ -51,19 +51,19 @@ try:
 except Exception:  # pragma: no cover
     faiss = None  # type: ignore[assignment]
 
-_search_lrivfpq_batch_native: Callable[..., tuple] | None = None
-_search_lrivfpq_codes_batch_native: Callable[..., tuple] | None = None
+_search_livfpq_batch_native: Callable[..., tuple] | None = None
+_search_livfpq_codes_batch_native: Callable[..., tuple] | None = None
 _CPP_IMPORT_ERROR: Exception | None = None
 _MISSING_CPP_SYMBOLS: tuple[str, ...] = ()
 
 try:
-    import lrivfpq_native as _cpp_ops
+    import livfpq_native as _cpp_ops
 
     _adc_score_native = getattr(_cpp_ops, "adc_score_cpp", None)
     _collect_candidates_native = getattr(_cpp_ops, "collect_candidates_cpp", None)
-    _search_lrivfpq_batch_native = getattr(_cpp_ops, "search_lrivfpq_batch_cpp", None)
-    _search_lrivfpq_codes_batch_native = getattr(
-        _cpp_ops, "search_lrivfpq_codes_batch_cpp", None
+    _search_livfpq_batch_native = getattr(_cpp_ops, "search_livfpq_batch_cpp", None)
+    _search_livfpq_codes_batch_native = getattr(
+        _cpp_ops, "search_livfpq_codes_batch_cpp", None
     )
     _search_exact_batch_native = getattr(_cpp_ops, "search_exact_batch_cpp", None)
     _MISSING_CPP_SYMBOLS = tuple(
@@ -71,8 +71,8 @@ try:
         for name, value in {
             "adc_score_cpp": _adc_score_native,
             "collect_candidates_cpp": _collect_candidates_native,
-            "search_lrivfpq_batch_cpp": _search_lrivfpq_batch_native,
-            "search_lrivfpq_codes_batch_cpp": _search_lrivfpq_codes_batch_native,
+            "search_livfpq_batch_cpp": _search_livfpq_batch_native,
+            "search_livfpq_codes_batch_cpp": _search_livfpq_codes_batch_native,
             "search_exact_batch_cpp": _search_exact_batch_native,
         }.items()
         if value is None
@@ -82,8 +82,8 @@ try:
 except ImportError as exc:  # pragma: no cover
     _adc_score_native = None
     _collect_candidates_native = None
-    _search_lrivfpq_batch_native = None
-    _search_lrivfpq_codes_batch_native = None
+    _search_livfpq_batch_native = None
+    _search_livfpq_codes_batch_native = None
     _search_exact_batch_native = None
     _CPP_IMPORT_ERROR = exc
     _HAS_NATIVE_OPS = False
@@ -132,13 +132,13 @@ def _require_cpp_backend(feature: str) -> None:
     else:
         detail = ""
     raise RuntimeError(
-        f"LRIVF+PQ {feature} requires the C++ backend; no Python/Cython fallback is allowed."
+        f"LIVF+PQ {feature} requires the C++ backend; no Python/Cython fallback is allowed."
         f"{detail} Build it with `pip install -e .` (or `cmake --build build`)."
     )
 
 
 def _fused_prefilter_enabled(cfg: RouterConfig) -> bool:
-    return bool(cfg.pq_prefilter_fused) and _search_lrivfpq_batch_native is not None
+    return bool(cfg.pq_prefilter_fused) and _search_livfpq_batch_native is not None
 
 
 def _fused_prefilter_mode(cfg: RouterConfig) -> str:
@@ -152,7 +152,7 @@ def _fused_prefilter_mode(cfg: RouterConfig) -> str:
 def _auto_pq_m(dim: int, target_dsub: int = 4) -> int:
     """Choose the number of PQ subquantizers from vector dimensionality.
 
-    The LRIVF+PQ variants keep the target subvector width roughly stable
+    The LIVF+PQ variants keep the target subvector width roughly stable
     across datasets instead of hardcoding one global ``pq_m``.  Exact divisors
     are preferred so every subquantizer sees the same number of dimensions and
     FAISS does not have to rely on padding for common benchmark shapes.
@@ -322,7 +322,7 @@ def _router_training_diagnostics(
     ivf_list_ids: np.ndarray | None,
     cfg: RouterConfig,
 ) -> dict[str, float]:
-    """Summarize training-time signals used by the LRIVF+PQ planner.
+    """Summarize training-time signals used by the LIVF+PQ planner.
 
     These diagnostics are computed from artifacts already produced during fit.
     They deliberately avoid held-out recall evaluation, so the planner stays a
@@ -573,7 +573,7 @@ class RouterConfig:
     # distances to the list centroids, quantile-matched to the router's entropy distribution).
     router_loss: str = "bce"
     probing_signal: str = "router"
-    # Serving controls (checkpoint ablations). Defaults reproduce LRIVF+PQ exactly.
+    # Serving controls (checkpoint ablations). Defaults reproduce LIVF+PQ exactly.
     primary_assignment: str = "router_top1"  # also "capacity_capped", "kmeans"
     capacity_factor: float = 1.2  # cap = ceil(capacity_factor * N / B)
     capacity_candidates: int = 16  # lists considered per vector when capping
@@ -582,11 +582,11 @@ class RouterConfig:
     query_routing: str = "router"  # also "kmeans_centroids"
     copies_enabled: bool = True  # False only for NoCopiesSameLists
     # Geometric-recipe copy budget: when set, round(copy_fraction * N) points are spilled (None = the
-    # budget LR-IVF's confidence rule would spend on the same router).
+    # budget L-IVF's confidence rule would spend on the same router).
     copy_fraction: float | None = None
     # Serve the router's argmax list as primary through the explicit-primary lookup (factorial cells).
     argmax_primaries: bool = False
-    # Train a fresh router on the k-means lists and PQ state of the main LRIVF+PQ checkpoint (no re-clustering).
+    # Train a fresh router on the k-means lists and PQ state of the main LIVF+PQ checkpoint (no re-clustering).
     train_from_shared_init: bool = False
     return_candidates_k: int | None = None
     seed: int = 0
@@ -1251,20 +1251,20 @@ def _sha256_file(path: Path) -> str:
 
 
 _ABLATION_BEHAVIOR_FIELDS: dict[str, frozenset[str]] = {
-    "LRIVF+PQ-NoMultiAssign": frozenset({"assignment_strategy", "max_assignments"}),
-    "LRIVF+PQ-RandomReplicate": frozenset({"assignment_strategy"}),
-    "LRIVF+PQ-LoadAwareReplicate": frozenset({"assignment_strategy"}),
-    "LRIVF+PQ-GeoSpillReplicate": frozenset({"assignment_strategy"}),
-    "LRIVF+PQ-GeoEntropyProbe": frozenset({"probing_signal"}),
-    "LRIVF+PQ-CappedLists": frozenset({"primary_assignment"}),
-    "LRIVF+PQ-RankProbe": frozenset(
+    "LIVF+PQ-NoMultiAssign": frozenset({"assignment_strategy", "max_assignments"}),
+    "LIVF+PQ-RandomReplicate": frozenset({"assignment_strategy"}),
+    "LIVF+PQ-LoadAwareReplicate": frozenset({"assignment_strategy"}),
+    "LIVF+PQ-GeoSpillReplicate": frozenset({"assignment_strategy"}),
+    "LIVF+PQ-GeoEntropyProbe": frozenset({"probing_signal"}),
+    "LIVF+PQ-CappedLists": frozenset({"primary_assignment"}),
+    "LIVF+PQ-RankProbe": frozenset(
         {"probe_depth", "probing_strategy", "m_base", "m_max", "probe_allocation"}
     ),
-    "LRIVF+PQ-RankProbeA1": frozenset(
+    "LIVF+PQ-RankProbeA1": frozenset(
         {"probe_depth", "probing_strategy", "m_base", "m_max", "probe_allocation", "rank_alpha"}
     ),
-    "LRIVF+PQ-NoCopiesSameLists": frozenset({"copies_enabled"}),
-    "LRIVF+PQ-Repaired": frozenset(
+    "LIVF+PQ-NoCopiesSameLists": frozenset({"copies_enabled"}),
+    "LIVF+PQ-Repaired": frozenset(
         {"primary_assignment", "assignment_strategy", "probe_depth", "probing_strategy",
          "m_base", "m_max", "probe_allocation"}
     ),
@@ -1300,19 +1300,19 @@ _ABLATION_BEHAVIOR_FIELDS: dict[str, frozenset[str]] = {
     "Factorial-LearnedLists-MLP": frozenset(
         {"argmax_primaries", "assignment_strategy", "probe_depth", "probing_strategy", "m_base", "m_max"}
     ),
-    "LRIVF+PQ-Tau050": frozenset({"assignment_threshold"}),
-    "LRIVF+PQ-Tau090": frozenset({"assignment_threshold"}),
-    "LRIVF+PQ-R2": frozenset({"max_assignments"}),
-    "LRIVF+PQ-R4": frozenset({"max_assignments"}),
+    "LIVF+PQ-Tau050": frozenset({"assignment_threshold"}),
+    "LIVF+PQ-Tau090": frozenset({"assignment_threshold"}),
+    "LIVF+PQ-R2": frozenset({"max_assignments"}),
+    "LIVF+PQ-R4": frozenset({"max_assignments"}),
     "GeoRecipe+PQ": frozenset(
         {"primary_assignment", "query_routing", "assignment_strategy", "probe_depth",
          "probing_strategy", "m_base", "m_max"}
     ),
-    "LRIVF+PQ-FixedProbe": frozenset({"probe_depth", "probing_strategy", "m_base", "m_max"}),
-    "LRIVF+PQ-NoCascade": frozenset(
+    "LIVF+PQ-FixedProbe": frozenset({"probe_depth", "probing_strategy", "m_base", "m_max"}),
+    "LIVF+PQ-NoCascade": frozenset(
         {"pq_prefilter_enabled", "adaptive_keep_enabled", "difficulty_keep_enabled"}
     ),
-    "LRIVF+PQ-StandardCodes": frozenset({"pq_m", "pq_bits", "pq_prefilter_subquantizers"}),
+    "LIVF+PQ-StandardCodes": frozenset({"pq_m", "pq_bits", "pq_prefilter_subquantizers"}),
 }
 
 
@@ -1335,7 +1335,7 @@ def _resolve_ablation_from_checkpoint(
         "diagnostic_planner_enabled": False,
         "pq_m_strategy": "shared_full_checkpoint",
     }
-    if cfg.method != "LRIVF+PQ-StandardCodes":
+    if cfg.method != "LIVF+PQ-StandardCodes":
         inherited.update(
             {
                 "pq_m": int(source_cfg.get("pq_m", cfg.pq_m)),
@@ -1386,7 +1386,7 @@ def _ablation_config_contract(
         )
     return {
         "ablation": method,
-        "baseline": "LRIVF+PQ",
+        "baseline": "LIVF+PQ",
         "declared_behavior_fields": sorted(allowed),
         "actual_behavior_fields": sorted(behavioral),
         "provenance_only_fields": sorted(set(changed) & provenance_only),
@@ -1963,7 +1963,7 @@ def _geometric_spill_copies(
     The ``budget_points`` points with the lowest geometric top-1 probability (softmax over squared
     distances to the centroids of the served lists) are copied into their next ``A - 1`` nearest
     lists by centroid distance, skipping their own primary list. Only the replication signal and
-    its targets differ from LRIVF+PQ; the primary lists, codes and serving are unchanged.
+    its targets differ from LIVF+PQ; the primary lists, codes and serving are unchanged.
     """
 
     n, max_assignments = top.shape
@@ -2472,7 +2472,7 @@ def _full_index_lookups(
             top, top1, top1_prob = _router_top_and_confidence_full(index_train, rep_weights, cfg, width)
             cap_info: dict[str, object] = {}
             if cfg.primary_assignment == "router_top1":
-                primary = top1  # the router's argmax, exactly what LRIVF+PQ serves
+                primary = top1  # the router's argmax, exactly what LIVF+PQ serves
             elif cfg.primary_assignment == "kmeans":
                 if kmeans_list_ids is None:
                     raise ValueError("primary_assignment='kmeans' needs the k-means list ids")
@@ -2722,7 +2722,7 @@ def _search_exact_batch(
     )
 
 
-def _search_lrivfpq_batch(
+def _search_livfpq_batch(
     *,
     queries: np.ndarray,
     topm: np.ndarray,
@@ -2739,7 +2739,7 @@ def _search_lrivfpq_batch(
     buffer: int,
     prefix_subquantizers: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, float]]:
-    """Run the LRIVF+PQ serving batch through the C++ hot path.
+    """Run the LIVF+PQ serving batch through the C++ hot path.
 
     ``keep_mode`` 0 treats ``keep_ctrl`` as per-query keep fractions;
     ``keep_mode`` 1 treats it as per-query router difficulty, which the native
@@ -2748,11 +2748,11 @@ def _search_lrivfpq_batch(
     """
     _require_cpp_backend("batched query serving")
     if state.pq_engine is None or state.pq_codebooks is None or state.pq_codes is None:
-        raise RuntimeError("LRIVF+PQ batched serving requires PQ codebooks and codes.")
+        raise RuntimeError("LIVF+PQ batched serving requires PQ codebooks and codes.")
     if state.ivf_list_ids is None or state.ivf_centroids is None:
-        raise RuntimeError("LRIVF+PQ batched serving requires IVF list ids and centroids.")
+        raise RuntimeError("LIVF+PQ batched serving requires IVF list ids and centroids.")
     if state.pq_engine.get_opq_matrix(copy=False) is not None:
-        raise RuntimeError("LRIVF+PQ batched C++ serving does not support OPQ; no fallback is allowed.")
+        raise RuntimeError("LIVF+PQ batched C++ serving does not support OPQ; no fallback is allowed.")
 
     dim_perm, adc_precomp, centroids_used = _adc_serving_precompute(state, metric)
     metric_kind = 1 if metric == "l2" else 0
@@ -2778,7 +2778,7 @@ def _search_lrivfpq_batch(
             if train_sq_norms is not None
             else np.empty(0, dtype=np.float32)
         )
-        result = _search_lrivfpq_batch_native(
+        result = _search_livfpq_batch_native(
             queries_native,
             topm_native,
             probe_native,
@@ -2800,7 +2800,7 @@ def _search_lrivfpq_batch(
             float(keep_hi),
         )
     else:
-        result = _search_lrivfpq_codes_batch_native(
+        result = _search_livfpq_codes_batch_native(
             queries_native,
             topm_native,
             probe_native,
@@ -2865,7 +2865,7 @@ class RouterFamily:
         source_cfg: dict[str, object] | None = None
         shared_init = bool(self.cfg.train_from_shared_init)
         if shared_init and router_checkpoint_dir is None:
-            raise ValueError(f"{self.cfg.method} trains on the shared k-means/PQ state of a main LRIVF+PQ cell")
+            raise ValueError(f"{self.cfg.method} trains on the shared k-means/PQ state of a main LIVF+PQ cell")
         if router_checkpoint_dir is None or shared_init:
             init_t0 = time.perf_counter()
             if shared_init:
@@ -2898,7 +2898,7 @@ class RouterFamily:
             )
             initialization_seconds = float(source_timings.get("initialization_s", 0.0))
             train_seconds = float(source_timings.get("router_train_s", source_timings.get("train_s", 0.0)))
-            # Causal LRIVF+PQ ablations inherit the full build's resolved
+            # Causal LIVF+PQ ablations inherit the full build's resolved
             # planner policy. Learned controls may also reuse an initialization
             # checkpoint, but keep their own serving configuration unchanged.
             if self.cfg.method in _ABLATION_BEHAVIOR_FIELDS:
@@ -3190,7 +3190,7 @@ class RouterFamily:
         if self.cfg.probe_allocation == "entropy_rank":
             m_cap = int(min(self.cfg.index_partitions, 3 * int(probe_depth)))
         if self.cfg.repetitions == 1 and self.cfg.min_reps <= 1:
-            # Single-repetition methods (LRIVF and LRIVF+PQ) define the
+            # Single-repetition methods (LIVF and LIVF+PQ) define the
             # candidate pool as the full union of probed lists. The legacy
             # BLISS-style buffer heuristic silently truncated that union by
             # (frequency, ascending id), which biased away exactly the
@@ -3248,7 +3248,7 @@ class RouterFamily:
         if _pq_enabled:
             _require_cpp_backend("query serving")
         if self.cfg.pq_prefilter_enabled and not _fused_prefilter_enabled(self.cfg):
-            raise RuntimeError("LRIVF+PQ PQ prefilter requires the query-level C++ fused prefilter; no fallback is allowed.")
+            raise RuntimeError("LIVF+PQ PQ prefilter requires the query-level C++ fused prefilter; no fallback is allowed.")
         if _pq_enabled and state.pq_codebooks is not None:
             _pq_j_sub = int(min(self.cfg.pq_prefilter_subquantizers, state.pq_codebooks.shape[0]))
         else:
@@ -3304,7 +3304,7 @@ class RouterFamily:
                     batch_keep_used,
                     batch_prefix_amb,
                     batch_timing,
-                ) = _search_lrivfpq_batch(
+                ) = _search_livfpq_batch(
                     queries=batch_query_view,
                     topm=stacked,
                     probe_counts=probe_counts,
@@ -3921,7 +3921,7 @@ class RouterFamily:
             bundle=bundle,
             state=state,
             router_checkpoint_dir=router_checkpoint_dir,
-            operating_point_id=("balanced" if self.cfg.method.startswith("LRIVF+PQ-") else "default"),
+            operating_point_id=("balanced" if self.cfg.method.startswith("LIVF+PQ-") else "default"),
             isolated_mem=isolated_mem,
         )
         write_json(state.exp_dir / "competitiveness_summary.json", row)
@@ -4059,7 +4059,7 @@ class RouterFamily:
         return rows
 
 
-def _make_lrivfpq_pq_config(
+def _make_livfpq_pq_config(
     *,
     dataset: str,
     method: str,
@@ -4076,7 +4076,7 @@ def _make_lrivfpq_pq_config(
     hidden: int = 512,
     overrides: dict[str, object] | None = None,
 ) -> RouterConfig:
-    """Create the final LRIVF+PQ configuration or one causal ablation.
+    """Create the final LIVF+PQ configuration or one causal ablation.
 
     2026-07-08 consolidation, driven by the three-seed all-dataset campaign:
 
@@ -4086,8 +4086,8 @@ def _make_lrivfpq_pq_config(
       The ablation axis that carries signal is the serving cascade itself
       (``prefilter``): planner-chosen codes with vs. without prefix filtering.
     * The former low-base calibrated schedule (m_base=2, target ~4 probes) was
-      the recall bottleneck (-5 to -10pp vs the exact-scoring LRIVF control
-      on three datasets while probing ~3 lists vs ~7). LRIVF+PQ now probes on
+      the recall bottleneck (-5 to -10pp vs the exact-scoring LIVF control
+      on three datasets while probing ~3 lists vs ~7). LIVF+PQ now probes on
       the same schedule as the baseline (m_base=5, lambda=10) with the cap
       raised to 20 -- inside the reachable ceiling m_base + 1.718*lambda ~= 22
       (see _selector_probe_counts) -- so difficult tail queries may expand
@@ -4140,7 +4140,7 @@ def _make_lrivfpq_pq_config(
         # Overridable so that confound can be probed without editing source; the
         # value reaches the run request through the config, so cells built at
         # different caps carry different request hashes.
-        pq_m_max=int(os.environ["LRIVF_PQ_M_MAX"]) if os.environ.get("LRIVF_PQ_M_MAX") else None,
+        pq_m_max=int(os.environ["LIVF_PQ_M_MAX"]) if os.environ.get("LIVF_PQ_M_MAX") else None,
         planner_target_dsub=4,
         diagnostic_planner_enabled=planner_enabled,
         adaptive_keep_enabled=prefilter,
@@ -4194,10 +4194,10 @@ def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFam
         cfg = RouterConfig(dataset=dataset, method="BLISS-KMeans", init_mode="kmeans", seed=seed)
         return RouterFamily(cfg)
     _m_max = 20
-    if key == "LRIVF":
+    if key == "LIVF":
         cfg = RouterConfig(
             dataset=dataset,
-            method="LRIVF",
+            method="LIVF",
             init_mode="ivf",
             repetitions=1,
             min_reps=1,
@@ -4213,65 +4213,65 @@ def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFam
             seed=seed,
         )
         return RouterFamily(cfg)
-    if key in {"LRIVF+PQ", "LRIVFPQ"}:
+    if key in {"LIVF+PQ", "LIVFPQ"}:
         return RouterFamily(
-            _make_lrivfpq_pq_config(
+            _make_livfpq_pq_config(
                 dataset=dataset,
-                method="LRIVF+PQ",
+                method="LIVF+PQ",
                 seed=seed,
                 prefilter=True,
             )
         )
-    if key in {"LRIVF+PQ-CODESONLY", "LRIVFPQ-CODESONLY", "LRIVFPQ_CODESONLY", "LRIVFPQ-CODES-ONLY"}:
+    if key in {"LIVF+PQ-CODESONLY", "LIVFPQ-CODESONLY", "LIVFPQ_CODESONLY", "LIVFPQ-CODES-ONLY"}:
         return RouterFamily(
-            _make_lrivfpq_pq_config(
+            _make_livfpq_pq_config(
                 dataset=dataset,
-                method="LRIVF+PQ-CodesOnly",
+                method="LIVF+PQ-CodesOnly",
                 seed=seed,
                 prefilter=True,
                 exact_rerank=False,
             )
         )
     if key in {
-        "LRIVF+PQ-NOMULTIASSIGN",
-        "LRIVFPQ-NOMULTIASSIGN",
-        "LRIVFPQ_NO_MULTI_ASSIGN",
-        "LRIVFPQ-NO-MULTI-ASSIGN",
+        "LIVF+PQ-NOMULTIASSIGN",
+        "LIVFPQ-NOMULTIASSIGN",
+        "LIVFPQ_NO_MULTI_ASSIGN",
+        "LIVFPQ-NO-MULTI-ASSIGN",
     }:
         return RouterFamily(
-            _make_lrivfpq_pq_config(
+            _make_livfpq_pq_config(
                 dataset=dataset,
-                method="LRIVF+PQ-NoMultiAssign",
+                method="LIVF+PQ-NoMultiAssign",
                 seed=seed,
                 prefilter=True,
                 multi_assignment=False,
             )
         )
-    if key in {"LRIVF+PQ-RANDOMREPLICATE", "LRIVFPQ-RANDOMREPLICATE", "LRIVFPQ_RANDOM_REPLICATE"}:
+    if key in {"LIVF+PQ-RANDOMREPLICATE", "LIVFPQ-RANDOMREPLICATE", "LIVFPQ_RANDOM_REPLICATE"}:
         return RouterFamily(
-            _make_lrivfpq_pq_config(
+            _make_livfpq_pq_config(
                 dataset=dataset,
-                method="LRIVF+PQ-RandomReplicate",
+                method="LIVF+PQ-RandomReplicate",
                 seed=seed,
                 prefilter=True,
                 replication_control="random_budget_matched",
             )
         )
-    if key in {"LRIVF+PQ-LOADAWAREREPLICATE", "LRIVFPQ-LOADAWAREREPLICATE", "LRIVFPQ_LOAD_AWARE_REPLICATE"}:
+    if key in {"LIVF+PQ-LOADAWAREREPLICATE", "LIVFPQ-LOADAWAREREPLICATE", "LIVFPQ_LOAD_AWARE_REPLICATE"}:
         return RouterFamily(
-            _make_lrivfpq_pq_config(
+            _make_livfpq_pq_config(
                 dataset=dataset,
-                method="LRIVF+PQ-LoadAwareReplicate",
+                method="LIVF+PQ-LoadAwareReplicate",
                 seed=seed,
                 prefilter=True,
                 replication_control="load_aware_budget_matched",
             )
         )
-    if key in {"LRIVF+PQ-GEOSPILLREPLICATE", "LRIVFPQ-GEOSPILLREPLICATE", "LRIVFPQ_GEO_SPILL_REPLICATE"}:
+    if key in {"LIVF+PQ-GEOSPILLREPLICATE", "LIVFPQ-GEOSPILLREPLICATE", "LIVFPQ_GEO_SPILL_REPLICATE"}:
         return RouterFamily(
-            _make_lrivfpq_pq_config(
+            _make_livfpq_pq_config(
                 dataset=dataset,
-                method="LRIVF+PQ-GeoSpillReplicate",
+                method="LIVF+PQ-GeoSpillReplicate",
                 seed=seed,
                 prefilter=True,
                 replication_control="geometric_spill_budget_matched",
@@ -4279,12 +4279,12 @@ def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFam
         )
     fixed_by_dataset = BALANCED_FIXED_PROBE_BY_DATASET.get(dataset)
     addon_variants: dict[str, tuple[str, dict[str, object], bool]] = {
-        "LRIVF+PQ-CAPPEDLISTS": ("LRIVF+PQ-CappedLists", {"primary_assignment": "capacity_capped"}, False),
-        "LRIVF+PQ-RANKPROBE": ("LRIVF+PQ-RankProbe", {"probe_allocation": "entropy_rank", "rank_alpha": 0.5}, True),
-        "LRIVF+PQ-RANKPROBEA1": ("LRIVF+PQ-RankProbeA1", {"probe_allocation": "entropy_rank", "rank_alpha": 1.0}, True),
-        "LRIVF+PQ-NOCOPIESSAMELISTS": ("LRIVF+PQ-NoCopiesSameLists", {"copies_enabled": False}, False),
-        "LRIVF+PQ-REPAIRED": (
-            "LRIVF+PQ-Repaired",
+        "LIVF+PQ-CAPPEDLISTS": ("LIVF+PQ-CappedLists", {"primary_assignment": "capacity_capped"}, False),
+        "LIVF+PQ-RANKPROBE": ("LIVF+PQ-RankProbe", {"probe_allocation": "entropy_rank", "rank_alpha": 0.5}, True),
+        "LIVF+PQ-RANKPROBEA1": ("LIVF+PQ-RankProbeA1", {"probe_allocation": "entropy_rank", "rank_alpha": 1.0}, True),
+        "LIVF+PQ-NOCOPIESSAMELISTS": ("LIVF+PQ-NoCopiesSameLists", {"copies_enabled": False}, False),
+        "LIVF+PQ-REPAIRED": (
+            "LIVF+PQ-Repaired",
             {
                 "primary_assignment": "capacity_capped",
                 "assignment_strategy": "geometric_spill_budget_matched",
@@ -4316,16 +4316,16 @@ def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFam
             {"argmax_primaries": True, "assignment_strategy": "geometric_spill_budget_matched"},
             True,
         ),
-        "LRIVF+PQ-TAU050": ("LRIVF+PQ-Tau050", {"assignment_threshold": 0.5}, False),
-        "LRIVF+PQ-TAU090": ("LRIVF+PQ-Tau090", {"assignment_threshold": 0.9}, False),
-        "LRIVF+PQ-R2": ("LRIVF+PQ-R2", {"max_assignments": 2}, False),
-        "LRIVF+PQ-R4": ("LRIVF+PQ-R4", {"max_assignments": 4}, False),
+        "LIVF+PQ-TAU050": ("LIVF+PQ-Tau050", {"assignment_threshold": 0.5}, False),
+        "LIVF+PQ-TAU090": ("LIVF+PQ-Tau090", {"assignment_threshold": 0.9}, False),
+        "LIVF+PQ-R2": ("LIVF+PQ-R2", {"max_assignments": 2}, False),
+        "LIVF+PQ-R4": ("LIVF+PQ-R4", {"max_assignments": 4}, False),
     }
     if key in addon_variants:
         method_name, overrides, fixed, *rest = addon_variants[key]
         prefilter = rest[0] if rest else True
         return RouterFamily(
-            _make_lrivfpq_pq_config(
+            _make_livfpq_pq_config(
                 dataset=dataset,
                 method=method_name,
                 seed=seed,
@@ -4334,76 +4334,76 @@ def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFam
                 overrides=overrides,
             )
         )
-    if key in {"LRIVF+PQ-GEOENTROPYPROBE", "LRIVFPQ-GEOENTROPYPROBE", "LRIVFPQ_GEO_ENTROPY_PROBE"}:
+    if key in {"LIVF+PQ-GEOENTROPYPROBE", "LIVFPQ-GEOENTROPYPROBE", "LIVFPQ_GEO_ENTROPY_PROBE"}:
         return RouterFamily(
-            _make_lrivfpq_pq_config(
+            _make_livfpq_pq_config(
                 dataset=dataset,
-                method="LRIVF+PQ-GeoEntropyProbe",
+                method="LIVF+PQ-GeoEntropyProbe",
                 seed=seed,
                 prefilter=True,
                 probing_signal="geometric",
             )
         )
-    if key in {"LRIVF+PQ-SOFTMAXCE", "LRIVFPQ-SOFTMAXCE", "LRIVFPQ_SOFTMAX_CE"}:
+    if key in {"LIVF+PQ-SOFTMAXCE", "LIVFPQ-SOFTMAXCE", "LIVFPQ_SOFTMAX_CE"}:
         # Trained from scratch (the loss changes the router), so not a checkpoint ablation.
         return RouterFamily(
-            _make_lrivfpq_pq_config(
+            _make_livfpq_pq_config(
                 dataset=dataset,
-                method="LRIVF+PQ-SoftmaxCE",
+                method="LIVF+PQ-SoftmaxCE",
                 seed=seed,
                 prefilter=True,
                 router_loss="softmax_ce",
             )
         )
-    if key in {"LRIVF+PQ-EPOCHS60", "LRIVFPQ-EPOCHS60"}:
+    if key in {"LIVF+PQ-EPOCHS60", "LIVFPQ-EPOCHS60"}:
         return RouterFamily(
-            _make_lrivfpq_pq_config(
+            _make_livfpq_pq_config(
                 dataset=dataset,
-                method="LRIVF+PQ-Epochs60",
+                method="LIVF+PQ-Epochs60",
                 seed=seed,
                 prefilter=True,
                 epochs=60,
             )
         )
-    if key in {"LRIVF+PQ-HIDDEN1024", "LRIVFPQ-HIDDEN1024"}:
+    if key in {"LIVF+PQ-HIDDEN1024", "LIVFPQ-HIDDEN1024"}:
         return RouterFamily(
-            _make_lrivfpq_pq_config(
+            _make_livfpq_pq_config(
                 dataset=dataset,
-                method="LRIVF+PQ-Hidden1024",
+                method="LIVF+PQ-Hidden1024",
                 seed=seed,
                 prefilter=True,
                 hidden=1024,
             )
         )
-    if key in {"LRIVF+PQ-FIXEDPROBE", "LRIVFPQ-FIXEDPROBE", "LRIVFPQ_FIXED_PROBE", "LRIVFPQ-FIXED-PROBE"}:
+    if key in {"LIVF+PQ-FIXEDPROBE", "LIVFPQ-FIXEDPROBE", "LIVFPQ_FIXED_PROBE", "LIVFPQ-FIXED-PROBE"}:
         return RouterFamily(
-            _make_lrivfpq_pq_config(
+            _make_livfpq_pq_config(
                 dataset=dataset,
-                method="LRIVF+PQ-FixedProbe",
+                method="LIVF+PQ-FixedProbe",
                 seed=seed,
                 prefilter=True,
                 fixed_probe=BALANCED_FIXED_PROBE_BY_DATASET[dataset],
             )
         )
-    if key in {"LRIVF+PQ-NOCASCADE", "LRIVFPQ-NOCASCADE", "LRIVFPQ_NO_CASCADE", "LRIVFPQ-NO-CASCADE"}:
+    if key in {"LIVF+PQ-NOCASCADE", "LIVFPQ-NOCASCADE", "LIVFPQ_NO_CASCADE", "LIVFPQ-NO-CASCADE"}:
         return RouterFamily(
-            _make_lrivfpq_pq_config(
+            _make_livfpq_pq_config(
                 dataset=dataset,
-                method="LRIVF+PQ-NoCascade",
+                method="LIVF+PQ-NoCascade",
                 seed=seed,
                 prefilter=False,
             )
         )
     if key in {
-        "LRIVF+PQ-STANDARDCODES",
-        "LRIVFPQ-STANDARDCODES",
-        "LRIVFPQ_STANDARD_CODES",
-        "LRIVFPQ-STANDARD-CODES",
+        "LIVF+PQ-STANDARDCODES",
+        "LIVFPQ-STANDARDCODES",
+        "LIVFPQ_STANDARD_CODES",
+        "LIVFPQ-STANDARD-CODES",
     }:
         return RouterFamily(
-            _make_lrivfpq_pq_config(
+            _make_livfpq_pq_config(
                 dataset=dataset,
-                method="LRIVF+PQ-StandardCodes",
+                method="LIVF+PQ-StandardCodes",
                 seed=seed,
                 prefilter=True,
                 standard_codes=True,

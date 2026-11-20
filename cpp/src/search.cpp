@@ -1,4 +1,4 @@
-#include "lrivfpq/search.hpp"
+#include "livfpq/search.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -11,17 +11,17 @@
 #include <utility>
 #include <vector>
 
-#include "lrivfpq/adc.hpp"
-#include "lrivfpq/candidates.hpp"
-#include "lrivfpq/rerank.hpp"
+#include "livfpq/adc.hpp"
+#include "livfpq/candidates.hpp"
+#include "livfpq/rerank.hpp"
 
 #ifdef _OPENMP
 #include <omp.h>
 #endif
 
-namespace lrivfpq {
+namespace livfpq {
 
-Status search_lrivfpq_batch(const MadaptBatchInput& in, const MadaptBatchOutput& out, MadaptTimings& timings) {
+Status search_livfpq_batch(const MadaptBatchInput& in, const MadaptBatchOutput& out, MadaptTimings& timings) {
     const idx_t batch_n = in.batch_n;
     const int k = in.k;
     const std::vector<LookupView>& lookup_views = *in.lookups;
@@ -248,4 +248,4 @@ Status search_exact_batch(const ExactBatchInput& in, const ExactBatchOutput& out
     return Status::success();
 }
 
-}  // namespace lrivfpq
+}  // namespace livfpq

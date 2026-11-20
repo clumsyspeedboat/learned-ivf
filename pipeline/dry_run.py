@@ -65,8 +65,8 @@ def main() -> None:
     sys.path.insert(0, str(REPO / "build" / "pydeps"))
     sys.path.insert(0, str(REPO / "build" / "pydeps-scann"))
     try:
-        import lrivfpq_native  # noqa: F401
-        check(bool(glob.glob(str(REPO / "src" / "lrivfpq_native*.so"))), "native module imports")
+        import livfpq_native  # noqa: F401
+        check(bool(glob.glob(str(REPO / "src" / "livfpq_native*.so"))), "native module imports")
     except Exception as exc:  # noqa: BLE001
         check(False, f"native module: {exc}")
     for mod in ("mrpt", "faiss", "tensorflow", "kahip"):
@@ -96,7 +96,7 @@ def main() -> None:
     # 6
     jobs = int(os.environ.get("JOBS", "8"))
     th = {k: int(os.environ.get(k, "0")) for k in
-          ("THREADS_LRIVF", "THREADS_LEARNED", "THREADS_CLASSICAL", "THREADS_PREPARE", "THREADS_QPS")}
+          ("THREADS_LIVF", "THREADS_LEARNED", "THREADS_CLASSICAL", "THREADS_PREPARE", "THREADS_QPS")}
     peak = jobs * max(th.values() or [0])
     print(f"[dry-run] INFO: {th} JOBS={jobs} peak threads={peak} nproc={os.cpu_count()}")
     if peak > (os.cpu_count() or 0):

@@ -28,7 +28,7 @@ class Lira:
             n_bkt=DATASETS[dataset].partitions,
             seed=seed,
             prefer_idle_gpu=False,
-            num_threads=int(os.environ.get("LRIVF_TRAINING_THREADS", "0")),
+            num_threads=int(os.environ.get("LIVF_TRAINING_THREADS", "0")),
         )
 
     def _train(

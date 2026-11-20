@@ -933,7 +933,7 @@ def run_lira_selected_online_eval(
     threshold: float,
 ) -> dict[str, float | str]:
     env = os.environ.copy()
-    serving_threads = env.get("LRIVF_SERVING_THREADS")
+    serving_threads = env.get("LIVF_SERVING_THREADS")
     if serving_threads:
         for key in (
             "OMP_NUM_THREADS",

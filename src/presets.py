@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 
 from method_registry import (
-    LRIVFPQ_ABLATION_METHODS,
+    LIVFPQ_ABLATION_METHODS,
     COMPETITIVENESS_METHODS,
     INITIALIZATION_METHODS,
     METHODS,
@@ -105,7 +105,7 @@ UNCOMPRESSED_METHODS = tuple(
 COMPRESSED_METHODS = tuple(
     method_id for method_id in COMPETITIVENESS_METHODS if METHODS[method_id].compressed
 )
-ABLATION_METHODS = LRIVFPQ_ABLATION_METHODS
+ABLATION_METHODS = LIVFPQ_ABLATION_METHODS
 
 INITIALIZATION_METRICS = ("Recall@10", "avg_computations", "train_s")
 COMPETITIVENESS_METRICS = (
@@ -117,5 +117,5 @@ COMPETITIVENESS_METRICS = (
     "serving_footprint_mb",
 )
 ABLATION_METRICS = ("Recall@10", "avg_computations", "index_overhead_mb", "query_mem_delta_mb")
-LOAD_BALANCE_METHODS = ("BLISS", "LIRA", "LRIVF", "LRIVF+PQ")
+LOAD_BALANCE_METHODS = ("BLISS", "LIRA", "LIVF", "LIVF+PQ")
 PORTED_METHODS = tuple(METHODS)

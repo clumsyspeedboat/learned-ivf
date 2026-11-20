@@ -7,9 +7,9 @@
 #include <cstdint>
 #include <vector>
 
-#include "lrivfpq/types.hpp"
+#include "livfpq/types.hpp"
 
-namespace lrivfpq {
+namespace livfpq {
 
 /**
  * @brief Keep the @p keep_n smallest-scoring items in place.
@@ -94,4 +94,4 @@ std::vector<std::int32_t> select_top_exact(
         Metric metric,
         int k);
 
-}  // namespace lrivfpq
+}  // namespace livfpq

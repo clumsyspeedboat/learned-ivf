@@ -29,7 +29,7 @@ REP_COLS = ["study", "dataset", "method_id", "seed", "extra_copies", "copy_budge
 
 
 # Methods that score exact distances only (no PQ stage): their avg_computations is already scoring work.
-EXACT_ONLY = {"HNSW", "IVF", "MRPT", "BLISS", "LIRA", "NeuralLSH", "LRIVF"}
+EXACT_ONLY = {"HNSW", "IVF", "MRPT", "BLISS", "LIRA", "NeuralLSH", "LIVF"}
 
 
 def work_columns(method_id: str, r: dict) -> dict:
@@ -50,12 +50,76 @@ def work_columns(method_id: str, r: dict) -> dict:
     }
 
 
+# Old (pre-rename) method id -> current id, listed explicitly (no pattern), for the development campaigns
+# paper, addon and addon2, whose raw cells keep the old ids.
+LEGACY_METHOD_IDS = {
+    "LRIVF": "LIVF",
+    "LRIVF+PQ": "LIVF+PQ",
+    "LRIVF+PQ-CappedLists": "LIVF+PQ-CappedLists",
+    "LRIVF+PQ-CodesOnly": "LIVF+PQ-CodesOnly",
+    "LRIVF+PQ-Epochs60": "LIVF+PQ-Epochs60",
+    "LRIVF+PQ-FixedProbe": "LIVF+PQ-FixedProbe",
+    "LRIVF+PQ-GeoEntropyProbe": "LIVF+PQ-GeoEntropyProbe",
+    "LRIVF+PQ-GeoSpillReplicate": "LIVF+PQ-GeoSpillReplicate",
+    "LRIVF+PQ-Hidden1024": "LIVF+PQ-Hidden1024",
+    "LRIVF+PQ-LoadAwareReplicate": "LIVF+PQ-LoadAwareReplicate",
+    "LRIVF+PQ-NoCascade": "LIVF+PQ-NoCascade",
+    "LRIVF+PQ-NoCopiesSameLists": "LIVF+PQ-NoCopiesSameLists",
+    "LRIVF+PQ-NoMultiAssign": "LIVF+PQ-NoMultiAssign",
+    "LRIVF+PQ-R2": "LIVF+PQ-R2",
+    "LRIVF+PQ-R4": "LIVF+PQ-R4",
+    "LRIVF+PQ-RandomReplicate": "LIVF+PQ-RandomReplicate",
+    "LRIVF+PQ-RankProbe": "LIVF+PQ-RankProbe",
+    "LRIVF+PQ-RankProbeA1": "LIVF+PQ-RankProbeA1",
+    "LRIVF+PQ-Repaired": "LIVF+PQ-Repaired",
+    "LRIVF+PQ-SoftmaxCE": "LIVF+PQ-SoftmaxCE",
+    "LRIVF+PQ-StandardCodes": "LIVF+PQ-StandardCodes",
+    "LRIVF+PQ-Tau050": "LIVF+PQ-Tau050",
+    "LRIVF+PQ-Tau090": "LIVF+PQ-Tau090",
+    "LRIVFPQ": "LIVFPQ",
+    "LRIVFPQ-CAPPED-LISTS": "LIVFPQ-CAPPED-LISTS",
+    "LRIVFPQ-CODES-ONLY": "LIVFPQ-CODES-ONLY",
+    "LRIVFPQ-EPOCHS60": "LIVFPQ-EPOCHS60",
+    "LRIVFPQ-FIXED-PROBE": "LIVFPQ-FIXED-PROBE",
+    "LRIVFPQ-GEO-ENTROPY-PROBE": "LIVFPQ-GEO-ENTROPY-PROBE",
+    "LRIVFPQ-GEO-SPILL-REPLICATE": "LIVFPQ-GEO-SPILL-REPLICATE",
+    "LRIVFPQ-HIDDEN1024": "LIVFPQ-HIDDEN1024",
+    "LRIVFPQ-LOAD-AWARE-REPLICATE": "LIVFPQ-LOAD-AWARE-REPLICATE",
+    "LRIVFPQ-NO-CASCADE": "LIVFPQ-NO-CASCADE",
+    "LRIVFPQ-NO-COPIES-SAME-LISTS": "LIVFPQ-NO-COPIES-SAME-LISTS",
+    "LRIVFPQ-NO-MULTI-ASSIGN": "LIVFPQ-NO-MULTI-ASSIGN",
+    "LRIVFPQ-RANDOM-REPLICATE": "LIVFPQ-RANDOM-REPLICATE",
+    "LRIVFPQ-RANK-PROBE": "LIVFPQ-RANK-PROBE",
+    "LRIVFPQ-RANK-PROBE-A1": "LIVFPQ-RANK-PROBE-A1",
+    "LRIVFPQ-SOFTMAX-CE": "LIVFPQ-SOFTMAX-CE",
+    "LRIVFPQ-STANDARD-CODES": "LIVFPQ-STANDARD-CODES",
+    "LRIVFPQ_CAPPEDLISTS": "LIVFPQ_CAPPEDLISTS",
+    "LRIVFPQ_CODESONLY": "LIVFPQ_CODESONLY",
+    "LRIVFPQ_FIXEDPROBE": "LIVFPQ_FIXEDPROBE",
+    "LRIVFPQ_GEOENTROPYPROBE": "LIVFPQ_GEOENTROPYPROBE",
+    "LRIVFPQ_GEOSPILLREPLICATE": "LIVFPQ_GEOSPILLREPLICATE",
+    "LRIVFPQ_LOADAWAREREPLICATE": "LIVFPQ_LOADAWAREREPLICATE",
+    "LRIVFPQ_NOCASCADE": "LIVFPQ_NOCASCADE",
+    "LRIVFPQ_NOCOPIESSAMELISTS": "LIVFPQ_NOCOPIESSAMELISTS",
+    "LRIVFPQ_NOMULTIASSIGN": "LIVFPQ_NOMULTIASSIGN",
+    "LRIVFPQ_RANDOMREPLICATE": "LIVFPQ_RANDOMREPLICATE",
+    "LRIVFPQ_RANKPROBE": "LIVFPQ_RANKPROBE",
+    "LRIVFPQ_RANKPROBEA1": "LIVFPQ_RANKPROBEA1",
+    "LRIVFPQ_REPAIRED": "LIVFPQ_REPAIRED",
+    "LRIVFPQ_SOFTMAXCE": "LIVFPQ_SOFTMAXCE",
+    "LRIVFPQ_STANDARDCODES": "LIVFPQ_STANDARDCODES",
+}
+
+
 def stamps(root: Path):
     """Yield (stamp_path, stamp_dict) for every non-prepare .done stamp."""
     for p in sorted((root / "stamps").glob("*/*/*/seed*.done")):
         if p.parts[-5] == "prepare":
             continue
-        yield p, json.loads(p.read_text(encoding="utf-8"))
+        st = json.loads(p.read_text(encoding="utf-8"))
+        if st.get("method_id") in LEGACY_METHOD_IDS:
+            st["method_id"] = LEGACY_METHOD_IDS[st["method_id"]]
+        yield p, st
 
 
 def load_rows(path: Path) -> list[dict]:

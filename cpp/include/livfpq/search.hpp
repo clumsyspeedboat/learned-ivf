@@ -15,12 +15,12 @@
 #include <cstdint>
 #include <vector>
 
-#include "lrivfpq/types.hpp"
+#include "livfpq/types.hpp"
 
-namespace lrivfpq {
+namespace livfpq {
 
 /**
- * @brief Inputs to the LRIVF+PQ batched search.
+ * @brief Inputs to the LIVF+PQ batched search.
  *
  * Pointers are non-owning; strides are element counts. @ref lookups must
  * contain at least @ref reps entries.
@@ -94,7 +94,7 @@ struct MadaptBatchInput {
 };
 
 /**
- * @brief Caller-owned output buffers for @ref search_lrivfpq_batch.
+ * @brief Caller-owned output buffers for @ref search_livfpq_batch.
  *
  * All are length @c batch_n except @ref retrieved, which is @c batch_n * @c k.
  */
@@ -108,7 +108,7 @@ struct MadaptBatchOutput {
 };
 
 /**
- * @brief Run the LRIVF+PQ serving pipeline over a query batch.
+ * @brief Run the LIVF+PQ serving pipeline over a query batch.
  *
  * @param in       Non-owning inputs.
  * @param out      Caller-owned, pre-allocated output buffers (filled here).
@@ -116,7 +116,7 @@ struct MadaptBatchOutput {
  * @return @ref Status::success on success, otherwise a failed status whose
  *         message describes the first per-query error encountered.
  */
-Status search_lrivfpq_batch(const MadaptBatchInput& in, const MadaptBatchOutput& out, MadaptTimings& timings);
+Status search_livfpq_batch(const MadaptBatchInput& in, const MadaptBatchOutput& out, MadaptTimings& timings);
 
 /**
  * @brief Inputs to the uncompressed (exact) batched search.
@@ -170,4 +170,4 @@ struct ExactBatchOutput {
  */
 Status search_exact_batch(const ExactBatchInput& in, const ExactBatchOutput& out, ExactTimings& timings);
 
-}  // namespace lrivfpq
+}  // namespace livfpq

@@ -2,7 +2,7 @@
 set -euo pipefail
 cmd=${1:-}; camp=${2:-paper}
 PY=${PY:-python}; JOBS=${JOBS:-8}
-sess="lrivf_$camp"
+sess="livf_$camp"
 cd "$(dirname "$0")/.."
 case "$cmd" in
   start)

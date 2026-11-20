@@ -3,7 +3,7 @@ requires = ["scikit-build-core>=0.9", "pybind11>=2.12"]
 build-backend = "scikit_build_core.build"
 
 [project]
-name = "lrivf"
+name = "livf"
 version = "2.0.0"
 description = "Reproducible learned routing and compressed serving for IVF-family vector search."
 readme = "README.md"
@@ -19,7 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 faiss = ["faiss-cpu>=1.9.0"]
-lrivfpq = [
+livfpq = [
   "faiss-cpu>=1.9.0",
 ]
 bliss = [
@@ -35,12 +35,12 @@ dev = [
 ]
 
 [project.scripts]
-lrivf-analyze-lrivfpq = "cli_analyze_lrivfpq:main"
-lrivf-competitiveness = "cli_run_competitiveness:main"
-lrivf-plan = "cli_run_plan:main"
-lrivf-validate-campaign = "cli_validate_campaign:main"
+livf-analyze-livfpq = "cli_analyze_livfpq:main"
+livf-competitiveness = "cli_run_competitiveness:main"
+livf-plan = "cli_run_plan:main"
+livf-validate-campaign = "cli_validate_campaign:main"
 
-# The native serving backend (lrivfpq_native) and all Python sources are
+# The native serving backend (livfpq_native) and all Python sources are
 # installed by CMake (see CMakeLists.txt); scikit-build-core's own package
 # auto-detection is disabled so the flat src/ layout is installed verbatim.
 [tool.scikit-build]
@@ -50,4 +50,4 @@ wheel.packages = []
 sdist.include = ["src", "cpp", "bindings", "CMakeLists.txt"]
 
 [tool.scikit-build.cmake.define]
-LRIVFPQ_BUILD_TESTS = "OFF"
+LIVFPQ_BUILD_TESTS = "OFF"

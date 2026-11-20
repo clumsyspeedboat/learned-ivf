@@ -65,7 +65,7 @@ def routing_weights() -> RouterWeights:
 def tiny_fit_state(exp_dir: Path, *, pq_enabled: bool) -> FitState:
     cfg = RouterConfig(
         dataset="sift",
-        method="LRIVF+PQ" if pq_enabled else "LRIVF",
+        method="LIVF+PQ" if pq_enabled else "LIVF",
         init_mode="ivf",
         repetitions=1,
         partitions=2,

@@ -83,8 +83,8 @@ def _run(args: argparse.Namespace) -> int:
     kwargs = {"data_root": data_root, "exp_dir": exp_dir, "force_prepare": False}
     if method_id in _CHECKPOINT_ABLATIONS:
         full = build_run_request(
-            repo_root=repo_root, data_root=data_root, dataset=X, method_id="LRIVF+PQ",
-            requested_method="LRIVF+PQ", seed=K,
+            repo_root=repo_root, data_root=data_root, dataset=X, method_id="LIVF+PQ",
+            requested_method="LIVF+PQ", seed=K,
             config=_full_config(X, K), study="competitiveness", operating_point_id="frontier",
         )
         full_dir = experiment_cell_dir(exp_root, full)
@@ -120,10 +120,10 @@ def _run(args: argparse.Namespace) -> int:
 
 
 def _full_config(dataset: str, seed: int) -> dict:
-    """Config of the main LRIVF+PQ cell, built exactly like the main cell's."""
-    m = _make_method("LRIVF+PQ", dataset, seed=seed)
+    """Config of the main LIVF+PQ cell, built exactly like the main cell's."""
+    m = _make_method("LIVF+PQ", dataset, seed=seed)
     cfg = config_payload(m)
-    cfg["query_operating_points"] = list(_query_operating_points("LRIVF+PQ"))
+    cfg["query_operating_points"] = list(_query_operating_points("LIVF+PQ"))
     return cfg
 
 

@@ -34,7 +34,7 @@ def main() -> None:
             continue
         data = json.loads(p.read_text(encoding="utf-8"))
         for r in data if isinstance(data, list) else [data]:
-            mid = token.sub("LRIVF", str(r.get("method_id") or r.get("method") or ""))
+            mid = token.sub("LIVF", str(r.get("method_id") or r.get("method") or ""))
             key = (r.get("dataset"), mid, str(r.get("seed")), str(r.get("operating_point_id") or "default"))
             refrows.setdefault(key, r)
     out_rows, stats = [], defaultdict(lambda: [0, 0])

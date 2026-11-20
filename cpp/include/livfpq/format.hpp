@@ -13,7 +13,7 @@
 
 #include <cstdint>
 
-namespace lrivfpq::format {
+namespace livfpq::format {
 
 /**
  * @brief Number of bytes needed to store @p m subquantizer codes at @p bits
@@ -131,4 +131,4 @@ inline void decode_row(
     }
 }
 
-}  // namespace lrivfpq::format
+}  // namespace livfpq::format

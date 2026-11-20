@@ -5,7 +5,7 @@ from pathlib import Path
 from methods.router_family import RouterFamily, make_router_method
 
 
-class _LRIVFVariant:
+class _LIVFVariant:
     def __init__(self, method: str, dataset: str, *, seed: int = 0) -> None:
         self._impl: RouterFamily = make_router_method(method, dataset, seed=seed)
         self.name = self._impl.cfg.method
@@ -43,9 +43,9 @@ class _LRIVFVariant:
         )
 
 
-class LRIVF:
+class LIVF:
     def __init__(self, dataset: str, *, seed: int = 0) -> None:
-        self._variant = _LRIVFVariant("LRIVF", dataset, seed=seed)
+        self._variant = _LIVFVariant("LIVF", dataset, seed=seed)
         self.name = self._variant.name
 
     def run_competitiveness(
@@ -81,11 +81,11 @@ class LRIVF:
         )
 
 
-class LRIVFPQ:
+class LIVFPQ:
     """Memory-aware, multi-stage learned-IVF method."""
 
     def __init__(self, dataset: str, *, seed: int = 0) -> None:
-        self._variant = _LRIVFVariant("LRIVF+PQ", dataset, seed=seed)
+        self._variant = _LIVFVariant("LIVF+PQ", dataset, seed=seed)
         self.name = self._variant.name
 
     def run_competitiveness(
@@ -114,7 +114,7 @@ class LRIVFPQ:
     ) -> list[dict[str, object]]:
         """Serve the sweep, optionally reusing a completed router/index cell.
 
-        ``LRIVF+PQ-CodesOnly`` shares the full LRIVF+PQ cell so that only the
+        ``LIVF+PQ-CodesOnly`` shares the full LIVF+PQ cell so that only the
         terminal scoring stage differs; the checkpoint must therefore reach the
         variant rather than being rejected by this wrapper.
         """
@@ -128,13 +128,13 @@ class LRIVFPQ:
         )
 
 
-class LRIVFPQCodesOnly(LRIVFPQ):
+class LIVFPQCodesOnly(LIVFPQ):
     """Packed-PQ terminal ranking without a raw-vector serving dependency."""
 
     def __init__(self, dataset: str, *, seed: int = 0) -> None:
-        self._variant = _LRIVFVariant("LRIVF+PQ-CodesOnly", dataset, seed=seed)
+        self._variant = _LIVFVariant("LIVF+PQ-CodesOnly", dataset, seed=seed)
         self.name = self._variant.name
 
 
-def make_lrivf_ablation(method: str, dataset: str, *, seed: int = 0) -> _LRIVFVariant:
-    return _LRIVFVariant(method, dataset, seed=seed)
+def make_livf_ablation(method: str, dataset: str, *, seed: int = 0) -> _LIVFVariant:
+    return _LIVFVariant(method, dataset, seed=seed)

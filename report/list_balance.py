@@ -11,8 +11,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from collect import load_rows  # noqa: E402
 
-COPY_VARIANTS = {"LRIVF+PQ", "LRIVF+PQ-NoMultiAssign", "LRIVF+PQ-RandomReplicate",
-                 "LRIVF+PQ-LoadAwareReplicate", "LRIVF+PQ-GeoSpillReplicate"}
+COPY_VARIANTS = {"LIVF+PQ", "LIVF+PQ-NoMultiAssign", "LIVF+PQ-RandomReplicate",
+                 "LIVF+PQ-LoadAwareReplicate", "LIVF+PQ-GeoSpillReplicate"}
 COLS = ["study", "dataset", "method_id", "seed", "nlists", "E_primary", "max_primary", "empty_primary",
         "E_served", "max_served", "empty_served", "E_kmeans", "max_kmeans", "empty_kmeans",
         "E_primary_over_kmeans", "E_served_over_kmeans"]
