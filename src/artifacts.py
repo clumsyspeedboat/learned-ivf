@@ -74,3 +74,12 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> Path:
             pass
         raise
     return path
+
+
+def write_per_query_recall(exp_dir: Path, operating_point_id: str, recalls) -> Path:
+    """Per-query recall@10 of one operating point, in test-query order: operating_points/<id>/per_query_recall.npy."""
+    import numpy as np
+
+    out = ensure_dir(Path(exp_dir) / "operating_points" / str(operating_point_id)) / "per_query_recall.npy"
+    np.save(out, np.asarray(recalls, dtype=np.float32))
+    return out

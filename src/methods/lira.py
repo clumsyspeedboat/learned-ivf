@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import csv
 import json
 import os
 from pathlib import Path
 import shutil
 
-from artifacts import write_json
+from artifacts import write_json, write_per_query_recall
 from console import banner, info, print_table
 from index_manifest import write_index_manifest
 from measurement_contract import (
@@ -114,6 +115,11 @@ class Lira:
             data_root=data_root,
             threshold=float(summary_row["threshold"]),
         )
+        debug_csv = exp_dir / "per_query_debug.csv"
+        if debug_csv.exists():
+            with open(debug_csv, newline="", encoding="utf-8") as fh:
+                per_query = sorted(csv.DictReader(fh), key=lambda r: int(r["query_id"]))
+            write_per_query_recall(exp_dir, operating_point_id, [float(r["recall_at_10"]) for r in per_query])
         canonical_point = operating_point_id == "default"
         if not canonical_point:
             point_dir = exp_dir / "operating_points" / operating_point_id

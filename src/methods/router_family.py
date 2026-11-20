@@ -15,7 +15,7 @@ from threadpoolctl import threadpool_limits
 from sklearn.cluster import MiniBatchKMeans
 from sklearn.utils import murmurhash3_32
 
-from artifacts import ensure_dir, write_csv, write_json
+from artifacts import ensure_dir, write_csv, write_json, write_per_query_recall
 from console import banner, info, print_table
 from datasets import LearnedDataset, load_learned_dataset
 from index_manifest import write_index_manifest
@@ -3964,6 +3964,9 @@ class RouterFamily:
             }
         )
         if query_result.per_query is not None:
+            recalls_10 = [p.get("recall_at_10", p.get("recall")) for p in query_result.per_query]
+            if all(v is not None for v in recalls_10):
+                write_per_query_recall(state.exp_dir, operating_point_id, [float(v) for v in recalls_10])
             per_query_rows = [
                 {"query_id": idx, **per_query}
                 for idx, per_query in enumerate(query_result.per_query)

@@ -12,7 +12,7 @@ from typing import Any, Iterable
 
 import numpy as np
 
-from artifacts import ensure_dir, write_csv, write_json
+from artifacts import ensure_dir, write_csv, write_json, write_per_query_recall
 from console import banner, info, print_table
 from datasets import load_validation_queries
 from index_manifest import write_index_manifest
@@ -797,6 +797,8 @@ class FaissBaseline:
         operating_dir = ensure_dir(exp_dir / "operating_points")
         write_json(operating_dir / f"{operating_point_id}.json", metrics)
         per_query = per_query_recall_profile(retrieved, neighbors)
+        if per_query[10] is not None:
+            write_per_query_recall(exp_dir, operating_point_id, per_query[10])
         sidecar_rows: list[dict[str, object]] = []
         for query_id in range(retrieved.shape[0]):
             sidecar_rows.append(
