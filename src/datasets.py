@@ -28,6 +28,9 @@ class LearnedDataset:
     queries: np.ndarray
     eval_neighbors: np.ndarray
     sample_ids: np.ndarray | None
+    # 'sample': labels are neighbours within the router sample (ids index router_train).
+    # 'full': exact neighbours over the whole corpus (ids index the corpus = index_train).
+    label_source: str = "sample"
 
 
 def _normalize_if_cosine(arr: np.ndarray, metric: str) -> np.ndarray:
@@ -433,6 +436,95 @@ def _take(arr: np.ndarray, idx: np.ndarray | None) -> np.ndarray:
     return arr if idx is None else arr[idx]
 
 
+FULL_LABEL_FILE = "router_groundtruth_full.npy"
+FULL_LABEL_META = "router_labels_full.json"
+
+
+def full_label_paths(dataset: str, data_root: Path, *, seed: int, max_samples: int = 1_000_000) -> tuple[Path, Path]:
+    key = router_sample_key(dataset, max_samples=max_samples, seed=seed)
+    d = Path(data_root).expanduser().resolve() / DATASETS[dataset].key / "router" / key
+    return d / FULL_LABEL_FILE, d / FULL_LABEL_META
+
+
+def _sha256_file(path: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 24), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def compute_full_corpus_labels(
+    dataset: str,
+    data_root: Path,
+    *,
+    seed: int = 0,
+    k: int = 100,
+    max_samples: int = 1_000_000,
+    batch_size: int = 8192,
+    force: bool = False,
+) -> Path:
+    """Exact top-``k`` neighbours over the *whole corpus* (self excluded) of every router-training vector.
+
+    Stored as corpus indices in ``router/<key>/router_groundtruth_full.npy`` with a sha256 in
+    ``router_labels_full.json``. When the router sample is the whole corpus (SIFT, GIST, the 10k sets) the
+    existing label file is already exact over the corpus and is linked, not recomputed.
+    """
+    import faiss  # exact search is the point of this file
+
+    spec = DATASETS[dataset]
+    data_root = Path(data_root).expanduser().resolve()
+    if dataset == "glove10k":  # the sample is the corpus; its groundTruth.npy is the full-corpus label file
+        return data_root / "glove10k" / "groundTruth.npy"
+    sample_dir = prepare_learned_dataset(dataset, data_root, max_samples=max_samples, k=k, seed=seed)
+    out, meta_path = sample_dir / FULL_LABEL_FILE, sample_dir / FULL_LABEL_META
+    if out.exists() and meta_path.exists() and not force:
+        return out
+    pick_path = sample_dir / "router_pick.npy"
+    base_meta = {"dataset": dataset, "seed": int(seed), "k": int(k), "metric": spec.metric}
+    gt_name = "router_groundtruth.npy"
+    if not pick_path.exists():
+        # Sample == corpus: the self-excluded neighbours within the sample are the full-corpus neighbours.
+        src = sample_dir / gt_name
+        if out.exists():
+            out.unlink()
+        os.link(src, out)
+        n = int(np.load(src, mmap_mode="r").shape[0])
+        _write_json(meta_path, {**base_meta, "n_sample": n, "corpus_size": n, "mode": "linked_sample_is_corpus",
+                                "sha256": _sha256_file(out)})
+        return out
+    corpus, _, _ = _load_hdf5_train_queries(dataset, data_root)
+    pick = np.load(pick_path).astype(np.int64, copy=False)
+    n_sample, n_corpus = int(pick.shape[0]), int(corpus.shape[0])
+    data = np.ascontiguousarray(_normalize_if_cosine(corpus, spec.metric), dtype=np.float32)
+    index = faiss.IndexFlatL2(data.shape[1]) if spec.metric == "l2" else faiss.IndexFlatIP(data.shape[1])
+    index.add(data)
+    labels = np.empty((n_sample, k), dtype=np.int32)
+    print(f"[labels] {dataset} seed {seed}: {n_sample} router vectors against {n_corpus} corpus vectors", flush=True)
+    for start in range(0, n_sample, batch_size):
+        end = min(start + batch_size, n_sample)
+        _, ids = index.search(data[pick[start:end]], k + 1)
+        for i, row in enumerate(ids):
+            labels[start + i] = _filter_self_neighbors(row, int(pick[start + i]), k)
+        if (start // batch_size) % 20 == 0:
+            print(f"[labels] {dataset} seed {seed}: {end}/{n_sample}", flush=True)
+    tmp = out.with_name(f".{out.name}.{os.getpid()}.tmp.npy")
+    np.save(tmp, labels)
+    os.replace(tmp, out)
+    _write_json(meta_path, {**base_meta, "n_sample": n_sample, "corpus_size": n_corpus, "mode": "computed",
+                            "sha256": _sha256_file(out)})
+    return out
+
+
+def load_full_labels(dataset: str, data_root: Path, *, seed: int, max_samples: int = 1_000_000) -> np.ndarray:
+    path, meta_path = full_label_paths(dataset, data_root, seed=seed, max_samples=max_samples)
+    if not path.exists() or not meta_path.exists():
+        raise FileNotFoundError(f"{path} missing: run `make labels` first")
+    return np.load(path).astype(np.int32, copy=False)
+
+
 def load_learned_dataset(
     dataset: str,
     data_root: Path,
@@ -442,8 +534,15 @@ def load_learned_dataset(
     seed: int = 0,
     force_prepare: bool = False,
     split: str = "test",
+    label_source: str = "sample",
 ) -> LearnedDataset:
-    """``split``: queries are the fixed test split (default), the validation split, or all of them."""
+    """``split``: queries are the fixed test split (default), the validation split, or all of them.
+
+    ``label_source="full"`` returns the exact full-corpus labels (``make labels``) in place of the
+    within-sample ones; their ids index the corpus (``index_train``).
+    """
+    if label_source not in ("sample", "full"):
+        raise ValueError(f"label_source must be 'sample' or 'full', got {label_source!r}")
     spec = DATASETS[dataset]
     data_root = data_root.expanduser().resolve()
 
@@ -463,6 +562,7 @@ def load_learned_dataset(
             queries=_take(queries[:q_cap], sel).astype(np.float32, copy=False),
             eval_neighbors=_take(eval_neighbors[:q_cap], sel).astype(np.int32, copy=False),
             sample_ids=None,
+            label_source=label_source,
         )
 
     base = prepare_learned_dataset(
@@ -483,6 +583,8 @@ def load_learned_dataset(
     router_pick_path = base / "router_pick.npy"
     if router_pick_path.exists():
         sample_ids = np.load(router_pick_path).astype(np.int32, copy=False)
+    if label_source == "full":
+        router_neighbors = load_full_labels(dataset, data_root, seed=seed, max_samples=max_samples)
     q_cap = min(spec.eval_queries, queries.shape[0], eval_neighbors.shape[0])
     sel = _split_indices(dataset, data_root, q_cap, split)
     return LearnedDataset(
@@ -493,6 +595,7 @@ def load_learned_dataset(
         queries=_take(queries[:q_cap], sel).astype(np.float32, copy=False),
         eval_neighbors=_take(eval_neighbors[:q_cap], sel).astype(np.int32, copy=False),
         sample_ids=sample_ids,
+        label_source=label_source,
     )
 
 
@@ -588,6 +691,8 @@ def main() -> None:
         "--convert", action="store_true",
         help="Write queries.npy and neighbors100.npy from each hdf5 (glove10k: generate it).",
     )
+    parser.add_argument("--labels", action="store_true", help="Compute exact full-corpus router labels (make labels).")
+    parser.add_argument("--seeds", default="0,1,2", help="Seeds for --labels (a corpus whose router sample is the full corpus has one).")
     parser.add_argument("--split", action="store_true", help="Write data/<corpus>/query_split.npz (once).")
     args = parser.parse_args()
 
@@ -606,6 +711,18 @@ def main() -> None:
     if args.convert:
         for key in datasets:
             print(f"[datasets] converted: {convert_dataset(key, data_root)}")
+        return
+
+    if args.labels:
+        seeds = [int(t) for t in args.seeds.split(",") if t.strip()]
+        for key in datasets:
+            done = set()
+            for seed in seeds:
+                k_ = router_sample_key(key, max_samples=1_000_000, seed=seed)
+                if k_ in done:
+                    continue
+                done.add(k_)
+                print(f"[datasets] full-corpus labels: {compute_full_corpus_labels(key, data_root, seed=seed, force=args.force)}")
         return
 
     if args.split:

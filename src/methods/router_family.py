@@ -588,6 +588,9 @@ class RouterConfig:
     argmax_primaries: bool = False
     # Train a fresh router on the k-means lists and PQ state of the main LIVF+PQ checkpoint (no re-clustering).
     train_from_shared_init: bool = False
+    # Router-training labels: "sample" = neighbours within the router sample (the add-on campaigns);
+    # "full" = exact neighbours over the whole corpus (final run; list assignments then cover every corpus point).
+    label_source: str = "sample"
     return_candidates_k: int | None = None
     seed: int = 0
 
@@ -1802,10 +1805,16 @@ def _fit_single_rep(
     neighbors: np.ndarray,
     initial_assign: np.ndarray,
     cfg: RouterConfig,
+    corpus: np.ndarray | None = None,
 ) -> tuple[np.ndarray, RouterWeights]:
+    """Train one router. ``corpus`` is given when the labels are full-corpus neighbours (ids index the corpus):
+    ``initial_assign`` then covers every corpus point and each reassignment round re-lists the whole corpus,
+    while the router is still trained on the ``train`` sample."""
     tf = _ensure_tf_graph()
     n, d = train.shape
     train_limit, batch_starts = _prepare_batches(n, cfg.batch_size, cfg.drop_tail)
+    if corpus is not None and initial_assign.shape[0] != corpus.shape[0]:
+        raise ValueError("full-corpus labels need one initial list per corpus point")
     assign = initial_assign.astype(np.int64, copy=True)
     tf.compat.v1.set_random_seed(cfg.seed + rep)
     np.random.seed(cfg.seed + rep)
@@ -1851,18 +1860,21 @@ def _fit_single_rep(
             reassign_s = 0.0
             if cfg.reassign_interval > 0 and epoch % cfg.reassign_interval == 0:
                 t0 = time.perf_counter()
-                top_candidates = np.empty((train_limit, cfg.top_k_reassign), dtype=np.int32)
+                # Full-corpus labels: every corpus point holds a list, so every corpus point is re-listed.
+                source = train if corpus is None else corpus
+                limit = train_limit if corpus is None else int(corpus.shape[0])
+                top_candidates = np.empty((limit, cfg.top_k_reassign), dtype=np.int32)
                 fill = 0
-                for start in range(0, train_limit, cfg.reassign_batch_size):
-                    end = min(start + cfg.reassign_batch_size, train_limit)
+                for start in range(0, limit, cfg.reassign_batch_size):
+                    end = min(start + cfg.reassign_batch_size, limit)
                     top_batch = sess.run(
                         ops["topk_indices"],
-                        feed_dict={ops["x_pl"]: train[start:end]},
+                        feed_dict={ops["x_pl"]: np.ascontiguousarray(source[start:end], dtype=np.float32)},
                     )
                     top_candidates[fill : fill + top_batch.shape[0]] = top_batch.astype(np.int32, copy=False)
                     fill += top_batch.shape[0]
                 new_assign = assign.copy()
-                new_assign[:train_limit] = _greedy_reassign(top_candidates, cfg.index_partitions)
+                new_assign[:limit] = _greedy_reassign(top_candidates, cfg.index_partitions)
                 moved = float(np.mean(new_assign != assign))
                 assign = new_assign
                 sess.run(ops["lookup_assign_op"], feed_dict={ops["lookup_update_pl"]: assign})
@@ -2319,6 +2331,29 @@ def _kmeans_router_view(state: FitState, metric: str) -> tuple[np.ndarray, np.nd
         view = _geo_view(state.ivf_centroids, metric)
         state.kmeans_router = (view, np.sum(view * view, axis=1).astype(np.float32))
     return state.kmeans_router
+
+
+def _expand_init_to_corpus(init_state: InitState, corpus: np.ndarray, cfg: RouterConfig) -> InitState:
+    """Initial list of every corpus point from the k-means centroids (the sample's lists are the same rule)."""
+    if init_state.ivf_centroids is None:
+        raise ValueError("full-corpus labels need the k-means initialisation (init_mode='ivf')")
+    cents = np.ascontiguousarray(init_state.ivf_centroids, dtype=np.float32)
+    if faiss is None:  # pragma: no cover
+        raise RuntimeError("faiss is required for full-corpus list assignment")
+    index = faiss.IndexFlatL2(cents.shape[1])
+    index.add(cents)
+    base = np.empty(corpus.shape[0], dtype=np.int32)
+    for start in range(0, corpus.shape[0], 262_144):
+        view = _normalize_if_cosine(corpus[start : start + 262_144], cfg.metric).astype(np.float32, copy=False)
+        base[start : start + view.shape[0]] = index.search(view, 1)[1].reshape(-1)
+    perms = init_state.ivf_perms
+    assignments = np.stack([perms[r][base] for r in range(cfg.repetitions)]).astype(np.int32, copy=False)
+    return InitState(
+        assignments=assignments,
+        ivf_centroids=init_state.ivf_centroids,
+        ivf_perms=init_state.ivf_perms,
+        ivf_inv_perms=init_state.ivf_inv_perms,
+    )
 
 
 def _shared_kmeans_init(router_train: np.ndarray, centroids: np.ndarray, cfg: RouterConfig) -> InitState:
@@ -2864,6 +2899,12 @@ class RouterFamily:
         )
         source_cfg: dict[str, object] | None = None
         shared_init = bool(self.cfg.train_from_shared_init)
+        # Full-corpus labels over a router *sample* (GloVe, Deep): list assignments cover the whole corpus.
+        full_labels = (
+            self.cfg.label_source == "full" and bundle.label_source == "full" and bundle.sample_ids is not None
+        )
+        if self.cfg.label_source == "full" and bundle.label_source != "full":
+            raise ValueError("label_source='full' needs a bundle loaded with label_source='full'")
         if shared_init and router_checkpoint_dir is None:
             raise ValueError(f"{self.cfg.method} trains on the shared k-means/PQ state of a main LIVF+PQ cell")
         if router_checkpoint_dir is None or shared_init:
@@ -2876,6 +2917,8 @@ class RouterFamily:
                 info(f"  - shared k-means init and PQ state from {Path(router_checkpoint_dir).resolve()}")
             else:
                 init_state = self._initial_assignments(bundle.router_train, data_root, bundle.router_neighbors)
+            if full_labels:
+                init_state = _expand_init_to_corpus(init_state, bundle.index_train, self.cfg)
             initialization_seconds = time.perf_counter() - init_t0
             train_assignments = np.empty_like(init_state.assignments)
             weights: list[RouterWeights] = []
@@ -2887,6 +2930,7 @@ class RouterFamily:
                     bundle.router_neighbors,
                     init_state.assignments[rep],
                     self.cfg,
+                    corpus=bundle.index_train if full_labels else None,
                 )
                 train_assignments[rep] = learned_assign
                 weights.append(rep_weights)
@@ -3916,6 +3960,7 @@ class RouterFamily:
             k=self.cfg.prepare_k,
             seed=self.cfg.seed,
             force_prepare=force_prepare,
+            label_source=self.cfg.label_source,
         )
         state = self.fit(
             bundle,
@@ -4022,6 +4067,7 @@ class RouterFamily:
             k=self.cfg.prepare_k,
             seed=self.cfg.seed,
             force_prepare=force_prepare,
+            label_source=self.cfg.label_source,
         )
         state = self.fit(bundle, exp_dir, data_root=data_root)
         rows: list[dict[str, object]] = []
@@ -4160,6 +4206,7 @@ def _make_livfpq_pq_config(
         method=method,
         epochs=epochs,
         hidden=hidden,
+        label_source="full",
         init_mode="ivf",
         repetitions=1,
         min_reps=1,
@@ -4241,6 +4288,7 @@ def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFam
         cfg = RouterConfig(
             dataset=dataset,
             method="LIVF",
+            label_source="full",
             init_mode="ivf",
             repetitions=1,
             min_reps=1,
