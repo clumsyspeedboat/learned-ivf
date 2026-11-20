@@ -27,7 +27,8 @@ from curves import make_curve, work_at_recall  # noqa: E402
 CORPORA = ("glove", "sift", "gist", "deep1m")
 PRESETS = {
     "legacy": {
-        "main_root": "runs/paper", "main_slug": "lrivf-pq", "recipe_root": "runs/addon", "recipe_slug": "georecipe-pq",
+        "main_root": "runs/paper", "main_slug": "legacy:LIVF+PQ", "recipe_root": "runs/addon",
+        "recipe_slug": "georecipe-pq",
         "rows": {"paper": "runs/paper/exports/rows.csv", "addon": "runs/addon/exports/rows.csv"},
         "actual": [("L-IVF+PQ", "LIVF+PQ", "paper"), ("IVF (k-means)", "IVF", "paper"),
                    ("geometric recipe", "GeoRecipe+PQ", "addon"), ("HNSW", "HNSW", "paper"),
@@ -45,6 +46,16 @@ PRESETS = {
                    "geometric recipe lists (k-means + spill)"),
     },
 }
+
+
+def slug_of(method_id: str) -> str:
+    """Directory slug of a cell; ``legacy:<id>`` names the slug the development campaigns used for a renamed id."""
+    if method_id.startswith("legacy:"):
+        from report.collect import LEGACY_METHOD_IDS
+
+        new = method_id[len("legacy:"):]
+        method_id = next(old for old, cur in LEGACY_METHOD_IDS.items() if cur == new and "+" in old and old.count("-") == 0)
+    return method_id.lower().replace("+", "-")
 
 
 def one(repo: Path, pattern: str) -> Path:
@@ -112,8 +123,8 @@ def run(preset: str, *, repo: Path = REPO, seed: int = 0, actual_col: str = "wor
     out: list[dict] = []
     for ds in corpora:
         gt = np.load(repo / f"data/{ds}/neighbors100.npy", mmap_mode="r")[:, :10].astype(np.int64)
-        main = one(repo, f"{cfg['main_root']}/experiments/{ds}/{cfg['main_slug']}__seed{seed}/frontier__*")
-        rec = one(repo, f"{cfg['recipe_root']}/experiments/{ds}/{cfg['recipe_slug']}__seed{seed}/frontier__*")
+        main = one(repo, f"{cfg['main_root']}/experiments/{ds}/{slug_of(cfg['main_slug'])}__seed{seed}/frontier__*")
+        rec = one(repo, f"{cfg['recipe_root']}/experiments/{ds}/{slug_of(cfg['recipe_slug'])}__seed{seed}/frontier__*")
         parts = dict(zip(cfg["labels"], (
             csr_from_lookups(main), csr_from_labels(np.load(main / "staging/ivf_list_ids_index.npy")),
             csr_from_lookups(rec))))

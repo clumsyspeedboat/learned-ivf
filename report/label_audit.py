@@ -17,21 +17,29 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 from datasets import (  # noqa: E402
-    FULL_LABEL_META, _load_hdf5_train_queries, _normalize_if_cosine, full_label_paths, router_sample_key,
+    FULL_LABEL_META, _load_hdf5_train_queries, _normalize_if_cosine, _sha256_file, full_label_paths,
+    router_sample_key,
 )
-from presets import DATASETS  # noqa: E402
+from presets import DATASETS, SMALL_CORPORA  # noqa: E402
 
 
 def audit_corpus(dataset: str, data_root: Path, *, seed: int = 0, n: int = 500, max_samples: int = 1_000_000) -> dict:
     import faiss
 
     spec = DATASETS[dataset]
-    label_path, meta_path = full_label_paths(dataset, data_root, seed=seed, max_samples=max_samples)
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    labels = np.load(label_path, mmap_mode="r")
-    pick_path = label_path.parent / "router_pick.npy"
-    pick = np.load(pick_path).astype(np.int64) if pick_path.exists() else None
-    corpus, _, _ = _load_hdf5_train_queries(dataset, data_root)
+    if dataset in SMALL_CORPORA:
+        # the 10k corpora: the router sample is the corpus and its groundTruth.npy is the full-corpus label file
+        label_path = Path(data_root) / dataset / "groundTruth.npy"
+        meta, pick = {"sha256": _sha256_file(label_path), "mode": "small corpus ground truth"}, None
+        corpus = np.load(Path(data_root) / dataset / "train.npy")
+        labels = np.load(label_path, mmap_mode="r")
+    else:
+        label_path, meta_path = full_label_paths(dataset, data_root, seed=seed, max_samples=max_samples)
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        labels = np.load(label_path, mmap_mode="r")
+        pick_path = label_path.parent / "router_pick.npy"
+        pick = np.load(pick_path).astype(np.int64) if pick_path.exists() else None
+        corpus, _, _ = _load_hdf5_train_queries(dataset, data_root)
     data = np.ascontiguousarray(_normalize_if_cosine(corpus, spec.metric), dtype=np.float32)
     index = faiss.IndexFlatL2(data.shape[1]) if spec.metric == "l2" else faiss.IndexFlatIP(data.shape[1])
     index.add(data)

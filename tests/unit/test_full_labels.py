@@ -135,3 +135,17 @@ def test_training_trace_records_loss_per_epoch_and_share_moved_per_round():
     trace = []
     rf._fit_single_rep(0, sample, labels, init, frozen, corpus=corpus, trace=trace)
     assert not any(e.get("reassigned") for e in trace) and all(e["moved"] == 0.0 for e in trace)
+
+
+def test_label_audit_handles_the_small_corpora(tmp_path):
+    from report.label_audit import audit_corpus
+
+    rng = np.random.default_rng(0)
+    train = rng.normal(size=(200, 8)).astype(np.float32)
+    d = tmp_path / "sift10k"
+    d.mkdir()
+    gt = np.stack([np.argsort(((train - train[i]) ** 2).sum(1), kind="stable")[1:101] for i in range(200)]).astype(np.int32)
+    np.save(d / "train.npy", train)
+    np.save(d / "groundTruth.npy", gt)
+    row = audit_corpus("sift10k", tmp_path, n=50)
+    assert row["overlap10"] == 1.0 and row["overlap100"] == 1.0 and row["router_sample"] == 200

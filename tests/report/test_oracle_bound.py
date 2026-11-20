@@ -27,3 +27,11 @@ def test_cheapest_list_first_and_copies_help():
     assert oracle(ids2, lst2, sizes2, gt, 4)[0] == 5          # 4 of 5: the 5-posting list is still the cheapest cover
     ids3, lst3, sizes3 = csr_from_labels(np.array([0, 0, 1, 1, 1]))
     assert oracle(ids3, lst3, sizes3, np.array([[0, 1, 2, 3, 4]]), 2)[0] == 2  # best ratio: the 2-point list
+
+
+def test_legacy_slug_is_derived_from_the_legacy_id_map():
+    from report.oracle_bound import slug_of
+
+    assert slug_of("legacy:LIVF+PQ").endswith("rivf-pq") and slug_of("legacy:LIVF+PQ").startswith("l")
+    assert slug_of("legacy:LIVF+PQ") != slug_of("LIVF+PQ")
+    assert slug_of("georecipe-pq") == "georecipe-pq" and slug_of("Grid-K-near-cent-fix") == "grid-k-near-cent-fix"
