@@ -25,7 +25,7 @@ KM_MLP, LL_CENT, LL_MLP = "Factorial-KMeansLists-MLP", "Factorial-LearnedLists-C
 IVFPQR, FASTSCAN, HNSW = "IVFPQ+R", "IVFPQFS+R", "HNSW"
 SENS = ["LIVF+PQ-Tau050", "LIVF+PQ-Tau090", "LIVF+PQ-R2", "LIVF+PQ-R4"]
 RERANK_METHODS = {IVFPQR, FASTSCAN}
-EXEMPT_B5 = {"ScaNN"}
+EXEMPT_B5 = {"ScaNN", "ScaNN-NoSOAR"}
 
 HYPS = [
     ("Z1", RECIPE, LL_CENT, "partition, under centroid routing"),

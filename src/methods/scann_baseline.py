@@ -63,6 +63,7 @@ class Scann(FaissBaseline):
     name = "ScaNN"
     index_kind = "scann"
     backend = "scann"
+    use_soar = True  # SOAR spilled assignment, when this build accepts it
 
     def _build(self, train: np.ndarray, queries: np.ndarray, exp_dir: Path) -> FaissBuild:
         scann = _import_scann()
@@ -73,10 +74,12 @@ class Scann(FaissBaseline):
         banner("method", f"{self.name} | dataset={self.cfg.dataset} | index=scann-tree-ah-reorder")
         info(f"train={train_vecs.shape[0]}, queries={query_vecs.shape[0]}, dim={train_vecs.shape[1]}, leaves={leaves}")
         t0 = time.perf_counter()
-        soar, soar_error = True, None
+        soar, soar_error = bool(self.use_soar), None
         try:
-            searcher = _builder(scann, train_vecs, self.cfg.k, leaves, sample, soar=True)
+            searcher = _builder(scann, train_vecs, self.cfg.k, leaves, sample, soar=soar)
         except Exception as exc:  # SOAR not supported by this build: documented fallback
+            if not soar:
+                raise
             soar, soar_error = False, f"{type(exc).__name__}: {exc}"
             searcher = _builder(scann, train_vecs, self.cfg.k, leaves, sample, soar=False)
         build_train_s = time.perf_counter() - t0
@@ -189,3 +192,10 @@ def _package_version() -> str | None:
         return md.version("scann")
     except Exception:
         return None
+
+
+class ScannNoSoar(Scann):
+    """Same settings as ``Scann`` without SOAR (the spilled assignment mirrors the copies factor of the L-IVF grid)."""
+
+    name = "ScaNN-NoSOAR"
+    use_soar = False

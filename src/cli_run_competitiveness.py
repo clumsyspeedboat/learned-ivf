@@ -102,6 +102,7 @@ _CLASSICAL_SWEEPS = {
     "MRPT": (50, 70, 80, 90, 95, 99),
     # ScaNN: num_leaves_to_search; the tree has the dataset's list count (qps campaign only).
     "ScaNN": (3, 5, 7, 10, 14, 20, 30, 50),
+    "ScaNN-NoSOAR": (3, 5, 7, 10, 14, 20, 30, 50),
 }
 # Denser sweeps (run_cell --sweep-set dense); each default sweep is a subset.
 _DENSE_NPROBE = (3, 5, 7, 10, 14, 20, 30, 50, 100, 200)
@@ -245,6 +246,9 @@ def _make_method(method: str, dataset: str, *, seed: int):
     if method_id == "ScaNN":
         from methods.scann_baseline import Scann
         return Scann(FaissConfig(dataset=dataset, index_seed=seed))
+    if method_id == "ScaNN-NoSOAR":
+        from methods.scann_baseline import ScannNoSoar
+        return ScannNoSoar(FaissConfig(dataset=dataset, index_seed=seed))
     if method_id == "BLISS":
         return Bliss(dataset, seed=seed)
     if method_id == "LIRA":

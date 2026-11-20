@@ -665,6 +665,8 @@ def _final_specs() -> tuple[MethodSpec, ...]:
         out.append(MethodSpec(mid, name, "recipe", "pq-cascade-recipe-change", order, "#a1d99b", "s",
                               ("final",), compressed=True, exact_rerank=True, default_seed_count=3))
         order += 1
+    out.append(MethodSpec("ScaNN-NoSOAR", "ScaNN without SOAR", "classical-ivf", "tree-ah-reorder-nosoar", order,
+                          "#c9a227", "h", ("final",), compressed=True, exact_rerank=True))
     return tuple(out)
 
 
