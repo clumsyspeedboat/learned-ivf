@@ -122,6 +122,16 @@ def stamps(root: Path):
         yield p, st
 
 
+VALIDATION_FILE_PREFIX = "val_results"
+
+
+def read_result_json(path: Path):
+    """Read a cell's JSON result file; validation files are for report/coverage.py only and are refused here."""
+    if Path(path).name.startswith(VALIDATION_FILE_PREFIX):
+        raise ValueError(f"{path}: validation results must not be read outside report/coverage.py")
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
 def load_rows(path: Path) -> list[dict]:
     with open(path, newline="", encoding="utf-8") as fh:
         return list(csv.DictReader(fh))
@@ -154,7 +164,7 @@ def main() -> None:
         summary = exp / "competitiveness_summary.json"
         if not summary.exists():
             continue
-        data = json.loads(summary.read_text(encoding="utf-8"))
+        data = read_result_json(summary)
         for r in data if isinstance(data, list) else [data]:
             mid = st["method_id"]
             row = {c: r.get(c, "") for c in ROW_COLS}

@@ -3640,6 +3640,49 @@ class RouterFamily:
         finally:
             self.cfg = original_cfg
 
+    def _scoring_work(self, query_result: QueryResult, bundle: LearnedDataset) -> float:
+        """Scoring-equivalent work of one evaluated operating point (the scan part of the work metric)."""
+        if not self.cfg.pq_enabled:
+            return float(query_result.avg_computations)
+        prefix_m = (
+            int(min(self.cfg.pq_prefilter_subquantizers, self.cfg.pq_m)) if self.cfg.pq_prefilter_enabled else 0
+        )
+        before = float(
+            query_result.candidates_before_prefilter
+            if query_result.candidates_before_prefilter is not None
+            else query_result.avg_computations
+        )
+        return distance_scoring_equivalent_work(
+            dimension=int(bundle.index_train.shape[1]),
+            exact_candidates=float(query_result.exact_rerank_count or 0.0),
+            candidates_before_prefix=before,
+            candidates_after_prefix=float(query_result.avg_computations),
+            pq_m=int(self.cfg.pq_m),
+            prefix_m=prefix_m,
+        )
+
+    def _validation_row(
+        self, bundle_val: LearnedDataset, state: FitState, operating_point_id: str
+    ) -> dict[str, object]:
+        """Recall and work of one operating point on the validation queries (no timing, no files)."""
+        result = self.evaluate(bundle_val, state, probe_depth=int(self.cfg.probe_depth))
+        return {
+            "dataset": self.cfg.dataset,
+            "method": self.cfg.method,
+            "seed": int(self.cfg.seed),
+            "operating_point_id": operating_point_id,
+            "split": "val",
+            "queries_evaluated": int(bundle_val.queries.shape[0]),
+            "recall_at_1": result.recall_at_1,
+            "recall_at_10": result.recall_at_10,
+            "recall_at_100": result.recall_at_100,
+            "avg_computations": result.avg_computations,
+            "distance_scoring_equivalent_work": self._scoring_work(result, bundle_val),
+            "candidates_before_prefilter": result.candidates_before_prefilter,
+            "exact_rerank_count": result.exact_rerank_count,
+            "avg_probe_count": result.avg_probe_count,
+        }
+
     def _competitiveness_row(
         self,
         *,
@@ -3679,22 +3722,7 @@ class RouterFamily:
             if self.cfg.pq_enabled and self.cfg.pq_prefilter_enabled
             else 0
         )
-        if self.cfg.pq_enabled:
-            before = float(
-                query_result.candidates_before_prefilter
-                if query_result.candidates_before_prefilter is not None
-                else query_result.avg_computations
-            )
-            work_equiv = distance_scoring_equivalent_work(
-                dimension=int(bundle.index_train.shape[1]),
-                exact_candidates=float(query_result.exact_rerank_count or 0.0),
-                candidates_before_prefix=before,
-                candidates_after_prefix=float(query_result.avg_computations),
-                pq_m=int(self.cfg.pq_m),
-                prefix_m=prefix_m,
-            )
-        else:
-            work_equiv = float(query_result.avg_computations)
+        work_equiv = self._scoring_work(query_result, bundle)
         query_mem_delta_mb = query_result.query_mem_delta_mb
         query_mem_delta_mode = QUERY_MEM_MODE_IN_PROCESS
         if isolated_mem is not None and "query_mem_delta_mb_isolated" in isolated_mem:
@@ -3948,6 +3976,8 @@ class RouterFamily:
         )
         original_cfg = self.cfg
         rows: list[dict[str, object]] = []
+        val_rows: list[dict[str, object]] = []
+        bundle_val = _validation_bundle(bundle, data_root)
         allowed = {"probe_depth", "m_base", "m_max", "entropy_scale"}
         try:
             for point in operating_points:
@@ -3966,8 +3996,10 @@ class RouterFamily:
                         isolated_mem=isolated_mem,
                     )
                 )
+                val_rows.append(self._validation_row(bundle_val, state, point_id))
         finally:
             self.cfg = original_cfg
+        write_json(state.exp_dir / VALIDATION_RESULTS_FILE, val_rows)
         write_json(
             state.exp_dir / "serving_operating_points.json",
             {"operating_points": operating_points, "shared_built_index": True},
@@ -4057,6 +4089,17 @@ class RouterFamily:
             )
         write_json(state.exp_dir / "query_sweep.json", {"rows": sweep_payload})
         return rows
+
+
+VALIDATION_RESULTS_FILE = "val_results.json"
+
+
+def _validation_bundle(bundle: LearnedDataset, data_root: Path) -> LearnedDataset:
+    """The same bundle with the validation queries; only report/coverage.py reads what this produces."""
+    from datasets import load_validation_queries
+
+    queries, neighbors = load_validation_queries(bundle.dataset, data_root)
+    return replace(bundle, queries=queries, eval_neighbors=neighbors)
 
 
 def _make_livfpq_pq_config(

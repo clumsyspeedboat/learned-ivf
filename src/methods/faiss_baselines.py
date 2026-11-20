@@ -14,6 +14,7 @@ import numpy as np
 
 from artifacts import ensure_dir, write_csv, write_json
 from console import banner, info, print_table
+from datasets import load_validation_queries
 from index_manifest import write_index_manifest
 from measurement_contract import (
     BENCHMARK_BATCH_1,
@@ -587,6 +588,63 @@ class FaissBaseline:
             raise RuntimeError("Candidate accounting unavailable")
         return candidate_stats, candidate_counts_per_query
 
+    def _scoring_work(self, dimension: int, candidate_stats: object, exact_rerank_work: float) -> float:
+        if self.index_kind in _PQ_KINDS:
+            # Analytic model: every scanned code costs code_m / d full distances, and the exact re-rank is
+            # charged for the candidates actually re-ranked (the re-rank depth). Bits do not enter the formula.
+            code_m, _ = self._code_params(int(dimension))
+            return distance_scoring_equivalent_work(
+                dimension=int(dimension),
+                exact_candidates=float(exact_rerank_work),
+                candidates_after_prefix=candidate_stats.mean,
+                pq_m=code_m,
+            )
+        return float(candidate_stats.mean)
+
+    def _validation_row(
+        self,
+        build: FaissBuild,
+        train: np.ndarray,
+        val: tuple[np.ndarray, np.ndarray],
+        operating_point: int,
+    ) -> dict[str, object]:
+        """Recall and work of one operating point on the validation queries (no timing, no files)."""
+        import copy
+
+        val_queries, val_neighbors = val
+        view = copy.copy(build)
+        prepared = _normalize_if_cosine(val_queries, self.cfg.metric)
+        view.rerank_queries = prepared
+        if self.index_kind in _PQ_KINDS:
+            prepared = _pad_vectors(prepared, self.cfg.pq_m)
+        view.query_vecs = np.ascontiguousarray(prepared, dtype=np.float32)
+        op_name, op_requested, op_effective = self._set_operating_point(view, operating_point)
+        retrieved, _, _, hnsw_ndis_total, exact_count = self._query(
+            build=view, train=train, queries=val_queries, batch_size=BENCHMARK_BATCH_256
+        )
+        recalls = recall_profile(retrieved, val_neighbors)
+        if recalls[10] is None:
+            recalls[10] = recall_at_k(retrieved, val_neighbors, min(10, retrieved.shape[1], val_neighbors.shape[1]))
+        stats, _ = self._candidate_accounting(
+            build=view, op_effective=int(op_effective), retrieved=retrieved, hnsw_ndis_total=hnsw_ndis_total
+        )
+        work = self._scoring_work(int(train.shape[1]), stats, float(exact_count or 0.0))
+        nan_free = lambda v: None if v is None or (isinstance(v, float) and v != v) else v  # noqa: E731
+        return {
+            "dataset": self.cfg.dataset,
+            "method": self.name,
+            "seed": int(self.cfg.index_seed),
+            "operating_point_id": rerank_operating_point_id(op_name, op_requested, self.rerank_depth),
+            "split": "val",
+            "queries_evaluated": int(retrieved.shape[0]),
+            "recall_at_1": recalls[1],
+            "recall_at_10": recalls[10],
+            "recall_at_100": recalls[100],
+            "avg_computations": nan_free(stats.mean),
+            "distance_scoring_equivalent_work": nan_free(work),
+            "exact_rerank_count": exact_count,
+        }
+
     def _evaluate_rows(
         self,
         *,
@@ -617,17 +675,7 @@ class FaissBaseline:
         timing_metrics = timing_contract_metrics(batch1=batch1_timing, batch256=batch256_timing)
         exact_rerank_work = float(exact_rerank_count or 0.0)
         code_m, code_bits = self._code_params(int(train.shape[1]))
-        if self.index_kind in _PQ_KINDS:
-            # Analytic model: every scanned code costs code_m / d full distances, and the exact re-rank is
-            # charged for the candidates actually re-ranked (the re-rank depth). Bits do not enter the formula.
-            work_equiv = distance_scoring_equivalent_work(
-                dimension=int(train.shape[1]),
-                exact_candidates=exact_rerank_work,
-                candidates_after_prefix=candidate_stats.mean,
-                pq_m=code_m,
-            )
-        else:
-            work_equiv = float(candidate_stats.mean)
+        work_equiv = self._scoring_work(int(train.shape[1]), candidate_stats, exact_rerank_work)
 
         query_mem_delta_mb = max(0.0, float(mem_after) - float(mem_before))
         query_mem_delta_mode = QUERY_MEM_MODE_IN_PROCESS
@@ -744,6 +792,8 @@ class FaissBaseline:
         # is intentionally measured once from the immutable serialized index.
         isolated_mem = self._isolated_memory(exp_dir=exp_dir, data_root=data_root)
         rows = []
+        val_rows = []
+        val = load_validation_queries(self.cfg.dataset, data_root)
         try:
             for value in points:
                 for depth in depths:
@@ -760,8 +810,10 @@ class FaissBaseline:
                             isolated_mem=isolated_mem,
                         )
                     )
+                    val_rows.append(self._validation_row(build, train, val, value))
         finally:
             self.rerank_depth = None
+        write_json(exp_dir / "val_results.json", val_rows)
         write_json(
             exp_dir / "timing_breakdown.json",
             {

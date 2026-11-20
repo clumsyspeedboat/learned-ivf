@@ -129,3 +129,14 @@ def tiny_fit_state(exp_dir: Path, *, pq_enabled: bool) -> FitState:
         pq_engine=pq_engine,
         pq_dim_perm=pq_dim_perm,
     )
+
+
+def write_converted_queries(data_root, key: str, queries, neighbors) -> None:
+    """The converted query files a campaign data root holds (read for the validation split)."""
+    import numpy as np
+    from pathlib import Path
+
+    d = Path(data_root) / key
+    d.mkdir(parents=True, exist_ok=True)
+    np.save(d / "queries.npy", np.asarray(queries, dtype=np.float32))
+    np.save(d / "neighbors100.npy", np.asarray(neighbors, dtype=np.int32))

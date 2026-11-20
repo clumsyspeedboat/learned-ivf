@@ -17,7 +17,7 @@ from measurement_contract import (
 from methods.faiss_baselines import FaissConfig, Hnsw, Ivf
 from methods.lira import Lira
 from presets import DatasetSpec
-from tests.helpers import tiny_l2_bundle
+from tests.helpers import tiny_l2_bundle, write_converted_queries
 
 
 def test_faiss_ivf_metrics_emit_shared_contract(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -41,6 +41,7 @@ def test_faiss_ivf_metrics_emit_shared_contract(monkeypatch: pytest.MonkeyPatch,
     monkeypatch.setattr(fb, "_isolated_query_memory", lambda **_kwargs: {"query_mem_delta_mb_isolated": 2.5})
 
     bundle = tiny_l2_bundle()
+    write_converted_queries(tmp_path, "sift", bundle.queries, bundle.eval_neighbors)
     method = Ivf(FaissConfig(dataset="sift", k=1, nprobe=1, train_samples=4, ivf_niter=2))
     metrics = method.run(bundle.index_train, bundle.queries, bundle.eval_neighbors, tmp_path / "ivf_case", data_root=tmp_path)
 
@@ -74,6 +75,7 @@ def test_faiss_hnsw_metrics_emit_distance_computation_mode(monkeypatch: pytest.M
     monkeypatch.setattr(fb, "_isolated_query_memory", lambda **_kwargs: {"query_mem_delta_mb_isolated": 1.75})
 
     bundle = tiny_l2_bundle()
+    write_converted_queries(tmp_path, "sift", bundle.queries, bundle.eval_neighbors)
     method = Hnsw(FaissConfig(dataset="sift", k=1, hnsw_m=8, hnsw_ef_search=16))
     metrics = method.run(bundle.index_train, bundle.queries, bundle.eval_neighbors, tmp_path / "hnsw_case", data_root=tmp_path)
 

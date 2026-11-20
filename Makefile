@@ -9,7 +9,7 @@ export PATH := $(dir $(shell command -v $(PY))):$(PATH)
 # Code identity, frozen per make invocation: run_contract refuses to run if src/ changes mid-run.
 export LIVF_RUNTIME_FINGERPRINT := $(shell PYTHONPATH=src $(PY) -c 'from pathlib import Path; from run_contract import runtime_source_manifest; print(runtime_source_manifest(Path(".").resolve())["fingerprint"])')
 unexport LIVF_RUNTIME_ENVIRONMENT_FINGERPRINT
-.PHONY: help env deps data build test plan prepare dry-run run report addon-report addon2-report status compare smoke qps all
+.PHONY: help env deps data splits build test plan prepare dry-run run report addon-report addon2-report status compare smoke qps all
 
 define BUILD_CMDS
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLIVFPQ_NATIVE_ARCH=native -DPython_EXECUTABLE=$$(command -v $(PY)) -Dpybind11_DIR=$$($(PY) -m pybind11 --cmakedir)
@@ -36,6 +36,8 @@ test: build ## run the unit tests
 	PYTHONPATH=src:build/pydeps:build/pydeps-scann OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 TF_NUM_INTRAOP_THREADS=2 TF_NUM_INTEROP_THREADS=1 CUDA_VISIBLE_DEVICES= nice -n $(NICE) $(PY) -m pytest -q
 plan:      ## write the cell plan for CAMPAIGN
 	@$(PY) pipeline/plan.py --campaign $(CAMPAIGN) --runs-root $(RUNS_ROOT) $(if $(SKIP_FAILED),--skip-failed)
+splits:    ## write data/<corpus>/query_split.npz once (20% validation, rng 20261120)
+	PYTHONPATH=src $(PY) -m datasets --split --data-root $(DATA_ROOT) $(DATASETS) $(SMOKE_DATASET)
 prepare:   ## router samples are prepared as dependencies of the cells; run `make run`
 	@echo "router samples are prepared by the prepare stamps of the plan"
 dry-run: plan ## run nothing; check that the plan can start

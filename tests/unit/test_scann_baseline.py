@@ -52,6 +52,8 @@ def test_scann_builds_and_reports_recall_without_work(tmp_path):
     queries = train[:50] + 0.01 * rng.normal(size=(50, 16)).astype(np.float32)
     method = Scann(FaissConfig(dataset="glove10k", index_seed=0))
     neighbors = np.argsort(-(queries @ train.T), axis=1)[:, :100].astype(np.int32)
+    from tests.helpers import write_converted_queries
+    write_converted_queries(tmp_path, "glove10k", queries, neighbors)
     rows = method.run_sweep(train, queries, neighbors, tmp_path / "x", data_root=tmp_path, operating_points=(3, 10))
     assert [r["operating_point_id"] for r in rows] == ["num_leaves_to_search-3", "num_leaves_to_search-10"]
     assert rows[1]["recall_at_10"] >= rows[0]["recall_at_10"] > 0.0

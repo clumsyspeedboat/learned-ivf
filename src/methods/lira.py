@@ -308,5 +308,8 @@ class Lira:
                 ],
             },
         )
+        # LIRA's thresholded probing is not re-served on the validation split (it is not in the
+        # confirmatory family); the file exists so every cell has one, and it holds no rows.
+        write_json(exp_dir / "val_results.json", [])
         write_json(exp_dir / "competitiveness_summary.json", rows)
         return rows

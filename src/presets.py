@@ -42,7 +42,7 @@ DATASETS: dict[str, DatasetSpec] = {
         dim=100,
         indexed_size=1_183_514,
         query_count=10_000,
-        eval_queries=1_000,
+        eval_queries=10_000,  # final run: all official queries (2,000 validation / 8,000 test); the development campaigns used 1,000
         partitions=1_024,
         normalize=False,
     ),
