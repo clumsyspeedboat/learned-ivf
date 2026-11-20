@@ -572,6 +572,9 @@ class RouterConfig:
     m_max: int = 50
     entropy_scale: float = 10.0
     entropy_scale_auto: bool = False  # auto-calibrate entropy_scale during fit()
+    # Final run: calibrate the entropy scale at serving time for each operating point's m_base, on the cell's own
+    # routing-entropy distribution over 2,000 router-training vectors (``staging/entropy_sample.npy``).
+    entropy_scale_auto_serving: bool = False
     # Reviewer add-on. router_loss: "bce" (multi-label sigmoid, the method) or "softmax_ce"
     # (categorical cross-entropy on the normalised neighbour-list histogram). probing_signal:
     # "router" (softmax entropy of the MLP) or "geometric" (entropy of a softmax over squared
@@ -646,6 +649,8 @@ class FitState:
     geo_signal: dict[str, np.ndarray] | None = None
     # Quantiles of the database-side router entropy (entropy-rank probe allocation).
     entropy_reference: np.ndarray | None = None
+    # Entropies of the cell's own routing distribution on 2,000 router-training vectors (serving-time scale).
+    entropy_sample: np.ndarray | None = None
     # Runtime-only cache of the k-means centroid router (centroids view, squared norms).
     kmeans_router: tuple[np.ndarray, np.ndarray] | None = None
     # Centroids of the served primary lists (geo view), NaN rows for empty lists; list_centroids routing.
@@ -976,6 +981,8 @@ def _write_training_artifacts(
         b2=np.stack([w.b2 for w in weights], axis=0),
     )
     np.save(staging_dir / "assignments.npy", train_assignments.astype(np.int32, copy=False))
+    # The list every point held after the last reassignment round (what "lists as trained" serves).
+    np.save(staging_dir / "final_assignment.npy", train_assignments[0].astype(np.int32, copy=False))
     np.save(staging_dir / "point_to_buckets.npy", point_to_buckets.astype(np.int32, copy=False))
     if ivf_centroids is not None:
         np.save(staging_dir / "ivf_centroids.npy", ivf_centroids.astype(np.float32, copy=False))
@@ -1144,6 +1151,11 @@ def _load_fit_state(exp_dir: Path, cfg: RouterConfig) -> FitState:
         list_centroids=(
             np.load(staging_dir / "list_centroids.npy")
             if (staging_dir / "list_centroids.npy").exists()
+            else None
+        ),
+        entropy_sample=(
+            np.load(staging_dir / "entropy_sample.npy")
+            if (staging_dir / "entropy_sample.npy").exists()
             else None
         ),
     )
@@ -1322,6 +1334,23 @@ _ABLATION_BEHAVIOR_FIELDS: dict[str, frozenset[str]] = {
     ),
     "LIVF+PQ-StandardCodes": frozenset({"pq_m", "pq_bits", "pq_prefilter_subquantizers"}),
 }
+
+
+_ABLATION_BEHAVIOR_FIELDS.update({
+    "LIVF+PQ-Capped": _ABLATION_BEHAVIOR_FIELDS["LIVF+PQ-CappedLists"],
+    "LIVF+PQ-RandomCopies": _ABLATION_BEHAVIOR_FIELDS["LIVF+PQ-RandomReplicate"],
+    "LIVF+PQ-DistEntropy": _ABLATION_BEHAVIOR_FIELDS["LIVF+PQ-GeoEntropyProbe"],
+    "LIVF+PQ-RankAlloc050": _ABLATION_BEHAVIOR_FIELDS["LIVF+PQ-RankProbe"],
+    "LIVF+PQ-AsTrained": frozenset({"primary_assignment"}),
+    "Recipe-NoCascade": _ABLATION_BEHAVIOR_FIELDS["GeoRecipe+PQ-NoCascade"],
+    "Recipe-C10": _ABLATION_BEHAVIOR_FIELDS["GeoRecipe+PQ-C10"],
+    "Recipe-C25": _ABLATION_BEHAVIOR_FIELDS["GeoRecipe+PQ-C25"],
+    "Recipe-C50": _ABLATION_BEHAVIOR_FIELDS["GeoRecipe+PQ-C50"],
+    "Recipe-RandomCopies": frozenset(
+        {"primary_assignment", "query_routing", "assignment_strategy", "probe_depth", "probing_strategy",
+         "m_base", "m_max"}
+    ),
+})
 
 
 def _resolve_ablation_from_checkpoint(
@@ -1974,6 +2003,7 @@ def _geometric_spill_copies(
     top: np.ndarray,
     budget_points: int,
     cfg: RouterConfig,
+    selection: str = "lowest_top1",
 ) -> tuple[np.ndarray, np.ndarray, dict[str, object]]:
     """IVF-style spilling at the confidence rule's budget.
 
@@ -2005,7 +2035,16 @@ def _geometric_spill_copies(
     for start in range(0, n, batch):
         d2 = _centroid_sq_dists(x_all[start : start + batch], centroids, c_norm2)
         top1_prob[start : start + batch] = _geometric_softmax_stats(d2, tau)[1]
-    chosen = np.sort(np.argsort(top1_prob, kind="stable")[:budget_points]).astype(np.int32)
+    if selection == "random":
+        # Random points (seeded), same budget, copied into their next nearest lists.
+        pick = np.random.default_rng(np.random.SeedSequence([int(cfg.seed), 0x5A7])).choice(
+            n, size=min(int(budget_points), n), replace=False
+        )
+        chosen = np.sort(pick).astype(np.int32)
+    elif selection == "lowest_top1":
+        chosen = np.sort(np.argsort(top1_prob, kind="stable")[:budget_points]).astype(np.int32)
+    else:
+        raise ValueError(f"unknown spill selection {selection!r}")
     cand = near[chosen]
     not_primary = cand != top[chosen, :1]
     # Stable pick of the first ``extra`` non-primary entries per row.
@@ -2058,6 +2097,11 @@ def _build_geo_signal(
     d2 = _centroid_sq_dists(x_all[sample], centroids, c_norm2)
     tau = _geometric_temperature(np.sort(np.partition(d2, 1, axis=1)[:, :2], axis=1))
     geo_entropy = _geometric_softmax_stats(d2, tau)[0]
+    if cfg.probing_signal == "centroid":
+        # The entropy of the cell's own centroid-routing distribution, not mapped onto the router's.
+        identity = np.array([0.0, 1e9])
+        return {"centroids": centroids, "c_norm2": c_norm2, "tau": np.asarray([tau], dtype=np.float64),
+                "src_quantiles": identity, "dst_quantiles": identity.copy()}
     router_entropy = _router_entropy_avg(index_train[sample].astype(np.float32, copy=False), weights)
     levels = np.linspace(0.0, 1.0, GEO_QUANTILES)
     return {
@@ -2069,6 +2113,21 @@ def _build_geo_signal(
     }
 
 
+def _routing_entropy_sample(
+    bundle: LearnedDataset, weights: list[RouterWeights], geo_signal: dict[str, np.ndarray] | None, cfg: RouterConfig
+) -> np.ndarray:
+    """Entropy of the cell's own routing distribution on 2,000 router-training vectors (scale calibration)."""
+    sample_n = min(2000, bundle.router_train.shape[0])
+    idx = np.random.RandomState(cfg.seed).choice(bundle.router_train.shape[0], sample_n, replace=False)
+    sample = bundle.router_train[idx].astype(np.float32, copy=False)
+    if cfg.probing_signal == "centroid" or (cfg.query_routing != "router" and geo_signal is not None):
+        if geo_signal is None:
+            raise ValueError("centroid-routing entropy needs the centroid signal")
+        d2 = _centroid_sq_dists(_geo_view(sample, cfg.metric), geo_signal["centroids"], geo_signal["c_norm2"])
+        return _geometric_softmax_stats(d2, float(geo_signal["tau"][0]))[0].astype(np.float32)
+    return _router_entropy_avg(sample, weights).astype(np.float32)
+
+
 def _geometric_query_entropy(queries: np.ndarray, geo: dict[str, np.ndarray], metric: str) -> np.ndarray:
     d2 = _centroid_sq_dists(_geo_view(queries, metric), geo["centroids"], geo["c_norm2"])
     raw = _geometric_softmax_stats(d2, float(geo["tau"][0]))[0]
@@ -2077,7 +2136,7 @@ def _geometric_query_entropy(queries: np.ndarray, geo: dict[str, np.ndarray], me
 
 def _load_geo_signal(staging_dir: Path, cfg: RouterConfig) -> dict[str, np.ndarray] | None:
     path = staging_dir / "geo_signal.npz"
-    if cfg.probing_signal != "geometric":
+    if cfg.probing_signal not in ("geometric", "centroid"):
         return None
     if not path.exists():
         raise FileNotFoundError(f"{cfg.method} serves a geometric signal but {path} is missing")
@@ -2458,10 +2517,16 @@ def _route_queries(
             partitions=cfg.index_partitions,
             m_base=int(cfg.m_base),
             m_cap=int(m_cap),
-            entropy_scale=float(
-                state.calibrated_entropy_scale
-                if state.calibrated_entropy_scale is not None
-                else cfg.entropy_scale
+            entropy_scale=(
+                _calibrate_entropy_scale(
+                    state.entropy_sample, partitions=cfg.index_partitions, m_base=int(cfg.m_base)
+                )
+                if cfg.entropy_scale_auto_serving and state.entropy_sample is not None
+                else float(
+                    state.calibrated_entropy_scale
+                    if state.calibrated_entropy_scale is not None
+                    else cfg.entropy_scale
+                )
             ),
         )
     elif rank_probing:
@@ -2486,6 +2551,7 @@ def _full_index_lookups(
     kmeans_list_ids: np.ndarray | None = None,
     capacity_out: list[dict[str, object]] | None = None,
     budget_points_override: int | None = None,
+    trained_list_ids: np.ndarray | None = None,
 ) -> tuple[list[tuple[np.ndarray, np.ndarray]], np.ndarray]:
     lookups: list[tuple[np.ndarray, np.ndarray]] = []
     point_to_buckets = np.empty((index_train.shape[0], cfg.repetitions), dtype=np.int32)
@@ -2498,7 +2564,7 @@ def _full_index_lookups(
         cfg.primary_assignment != "router_top1" or not cfg.copies_enabled
         or cfg.argmax_primaries or cfg.copy_fraction is not None
     )
-    if cfg.primary_assignment not in ("router_top1", "capacity_capped", "kmeans"):
+    if cfg.primary_assignment not in ("router_top1", "capacity_capped", "kmeans", "as_trained"):
         raise ValueError(f"unknown primary_assignment {cfg.primary_assignment!r}")
     if substituted and cfg.repetitions != 1:
         raise ValueError("substituted primaries are defined for a single repetition")
@@ -2517,6 +2583,14 @@ def _full_index_lookups(
                 if kmeans_list_ids is None:
                     raise ValueError("primary_assignment='kmeans' needs the k-means list ids")
                 primary = np.asarray(kmeans_list_ids, dtype=np.int32)
+            elif cfg.primary_assignment == "as_trained":
+                # The list each point held after the last reassignment round of the router training.
+                if trained_list_ids is None or trained_list_ids.shape[0] != n:
+                    raise ValueError(
+                        "primary_assignment='as_trained' needs the final assignment of every corpus point "
+                        "(train with label_source='full')"
+                    )
+                primary = np.asarray(trained_list_ids, dtype=np.int32)
             else:
                 cap = int(np.ceil(float(cfg.capacity_factor) * n / partitions))
                 def _full_ranking(ids: np.ndarray, _w=rep_weights) -> np.ndarray:
@@ -2572,6 +2646,25 @@ def _full_index_lookups(
                 spill_top[:, 0] = primary
                 extra_ids, extra_lists, geo_diag = _geometric_spill_copies(index_train, spill_top, budget_points, cfg)
                 budget = budget_points * extra
+            elif cfg.assignment_strategy == "random_geometric_budget_matched" and budget_points > 0:
+                spill_top = top[:, :max_assignments].copy()
+                spill_top[:, 0] = primary
+                extra_ids, extra_lists, geo_diag = _geometric_spill_copies(
+                    index_train, spill_top, budget_points, cfg, selection="random"
+                )
+                budget = budget_points * extra
+            elif cfg.assignment_strategy == "confidence_budget_matched" and budget_points > 0:
+                # The B points with the lowest router top-1 probability, copied into their next router-ranked lists.
+                chosen = np.sort(np.argsort(top1_prob, kind="stable")[:budget_points]).astype(np.int32)
+                extra_ids = np.repeat(chosen, extra)
+                extra_lists = _copy_targets_excluding_primary(
+                    top[chosen, :max_assignments], primary[chosen], extra
+                ).reshape(-1)
+                budget = budget_points * extra
+            elif cfg.assignment_strategy in ("random_geometric_budget_matched", "confidence_budget_matched"):
+                extra_ids = np.empty(0, dtype=np.int32)
+                extra_lists = np.empty(0, dtype=np.int32)
+                budget = 0
             else:
                 raise ValueError(f"{cfg.assignment_strategy} is not supported with a substituted primary")
             rep_ids = np.concatenate([np.arange(n, dtype=np.int32), extra_ids.astype(np.int32, copy=False)])
@@ -2967,13 +3060,21 @@ class RouterFamily:
             main_stats = main_stats[0] if isinstance(main_stats, list) else main_stats
             budget_override = int(main_stats.get("budget_points", main_stats["replicated_points"]))
         elif self.cfg.primary_assignment == "kmeans":
+            if router_checkpoint_dir is not None:
+                # k-means cells run at L-IVF's copy budget B; a frozen-router checkpoint recorded it from the main cell.
+                ck_stats_path = Path(router_checkpoint_dir).expanduser().resolve() / "staging" / "replication_stats.json"
+                if ck_stats_path.exists():
+                    ck_stats = json.loads(ck_stats_path.read_text(encoding="utf-8"))
+                    ck_stats = ck_stats[0] if isinstance(ck_stats, list) else ck_stats
+                    budget_override = int(ck_stats.get("budget_points", ck_stats["replicated_points"]))
             if init_state.ivf_centroids is None:
                 raise ValueError("primary_assignment='kmeans' needs the k-means initialisation state")
             kmeans_primary_ids = _ivf_list_ids(bundle.index_train, init_state.ivf_centroids, self.cfg.metric)
+        trained_ids = train_assignments[0] if self.cfg.primary_assignment == "as_trained" else None
         lookups, point_to_buckets = _full_index_lookups(
             bundle.index_train, weights, self.cfg, stats=replication_stats,
             kmeans_list_ids=kmeans_primary_ids, capacity_out=capacity_stats,
-            budget_points_override=budget_override,
+            budget_points_override=budget_override, trained_list_ids=trained_ids,
         )
         list_centroids = None
         if self.cfg.query_routing == "list_centroids":
@@ -3082,9 +3183,9 @@ class RouterFamily:
             )
             info(f"  - calibrated entropy_scale: {calibrated_entropy_scale:.3f} (was {self.cfg.entropy_scale})")
         geo_signal = None
-        if self.cfg.probing_signal == "geometric":
+        if self.cfg.probing_signal in ("geometric", "centroid"):
             if self.cfg.probing_strategy != "entropy_adaptive":
-                raise ValueError("a geometric probing signal needs entropy-adaptive probing")
+                raise ValueError("a geometric or centroid probing signal needs entropy-adaptive probing")
             geo_signal = _build_geo_signal(bundle.index_train, point_to_buckets, weights, self.cfg)
             np.savez(ensure_dir(exp_dir / "staging") / "geo_signal.npz", **geo_signal)
             info(
@@ -3093,6 +3194,10 @@ class RouterFamily:
             )
         elif self.cfg.probing_signal != "router":
             raise ValueError(f"unknown probing_signal {self.cfg.probing_signal!r}")
+        entropy_sample = None
+        if self.cfg.entropy_scale_auto_serving:
+            entropy_sample = _routing_entropy_sample(bundle, weights, geo_signal, self.cfg)
+            np.save(ensure_dir(exp_dir / "staging") / "entropy_sample.npy", entropy_sample)
         entropy_reference = None
         if self.cfg.probe_allocation == "entropy_rank":
             entropy_reference = _entropy_reference_quantiles(bundle.router_train, weights, self.cfg)
@@ -3211,6 +3316,7 @@ class RouterFamily:
             planner_metadata=planner_metadata,
             geo_signal=geo_signal,
             entropy_reference=entropy_reference,
+            entropy_sample=entropy_sample,
             list_centroids=list_centroids,
         )
 
@@ -4304,6 +4410,7 @@ def _make_livfpq_pq_config(
         m_max=fixed_probe_value if fixed_probe_value is not None else 20,
         entropy_scale=10.0,
         entropy_scale_auto=False,
+        entropy_scale_auto_serving=True,
         router_loss=router_loss,
         probing_signal=probing_signal,
         return_candidates_k=256,
@@ -4317,6 +4424,98 @@ _RECIPE = {
     "assignment_strategy": "geometric_spill_budget_matched",
     "query_routing": "kmeans_centroids",
 }
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Final run: the 24-cell grid (partition x copies x routing x probe count) and the single changes.
+# Grid-<P>-<C>-<R>-<N>: P in {K (k-means lists), L (L-IVF's served lists)}, C in {none, near, conf},
+# R in {cent, mlp}, N in {fix, adapt}. Grid-L-conf-mlp-adapt is L-IVF itself (LIVF+PQ) and is not a grid id.
+# ---------------------------------------------------------------------------------------------------------
+GRID_PARTITIONS = ("K", "L")
+GRID_COPIES = ("none", "near", "conf")
+GRID_ROUTINGS = ("cent", "mlp")
+GRID_PROBES = ("fix", "adapt")
+GRID_TRAINING_CELL = "Grid-K-conf-mlp-adapt"  # trains the frozen-lists router (k-means lists never move)
+GRID_L_IVF = ("L", "conf", "mlp", "adapt")
+
+
+def grid_cell_ids() -> tuple[str, ...]:
+    out = []
+    for p in GRID_PARTITIONS:
+        for c in GRID_COPIES:
+            for r in GRID_ROUTINGS:
+                for n in GRID_PROBES:
+                    if (p, c, r, n) != GRID_L_IVF:
+                        out.append(f"Grid-{p}-{c}-{r}-{n}")
+    return tuple(out)
+
+
+def parse_grid_id(cell: str) -> tuple[str, str, str, str]:
+    parts = cell.split("-")
+    if len(parts) != 5 or parts[0] != "Grid" or parts[1] not in GRID_PARTITIONS or parts[2] not in GRID_COPIES \
+            or parts[3] not in GRID_ROUTINGS or parts[4] not in GRID_PROBES:
+        raise ValueError(f"not a grid cell id: {cell!r}")
+    return parts[1], parts[2], parts[3], parts[4]
+
+
+def grid_router_free(cell: str) -> bool:
+    """K cells with centroid routing and no low-confidence copies never evaluate a router."""
+    p, c, r, _ = parse_grid_id(cell)
+    return p == "K" and r == "cent" and c != "conf"
+
+
+def grid_uses_frozen_router(cell: str) -> bool:
+    """K cells that use a router (MLP routing or low-confidence copies) run on the frozen-lists router."""
+    p, _, _, _ = parse_grid_id(cell)
+    return p == "K" and not grid_router_free(cell)
+
+
+def grid_overrides(cell: str) -> tuple[dict[str, object], bool]:
+    """RouterConfig overrides of one grid cell and whether its probe count is fixed."""
+    p, c, r, n = parse_grid_id(cell)
+    ov: dict[str, object] = {}
+    if p == "K":
+        ov["primary_assignment"] = "kmeans"
+    else:
+        ov["argmax_primaries"] = True
+    if c == "none":
+        ov["copies_enabled"] = False
+    elif c == "near":
+        ov["assignment_strategy"] = "geometric_spill_budget_matched"
+    else:  # conf: L-IVF's own rule on learned lists; the same budget B on the frozen router for k-means lists
+        ov["assignment_strategy"] = "confidence_budget_matched" if p == "K" else "confidence_threshold"
+    if r == "cent":
+        ov["query_routing"] = "kmeans_centroids" if p == "K" else "list_centroids"
+    if n == "adapt":
+        ov["entropy_scale_auto_serving"] = True
+        if r == "cent":
+            ov["probing_signal"] = "centroid"
+    if cell == GRID_TRAINING_CELL:
+        ov.update(reassign_interval=0, train_from_shared_init=True)
+    return ov, n == "fix"
+
+
+def grid_variants() -> dict[str, tuple[str, dict[str, object], bool]]:
+    out = {}
+    for cell in grid_cell_ids():
+        ov, fixed = grid_overrides(cell)
+        out[cell.upper()] = (cell, ov, fixed)
+    return out
+
+
+# Single changes at the L-IVF corner and the recipe corner (final ids; old add-on ids reused unchanged where one exists).
+FINAL_SINGLE_CHANGE_FROM_ADDON = {
+    "LIVF+PQ-Capped": "LIVF+PQ-CappedLists",
+    "LIVF+PQ-RandomCopies": "LIVF+PQ-RandomReplicate",
+    "LIVF+PQ-DistEntropy": "LIVF+PQ-GeoEntropyProbe",
+    "LIVF+PQ-RankAlloc050": "LIVF+PQ-RankProbe",
+    "Recipe-NoCascade": "GeoRecipe+PQ-NoCascade",
+    "Recipe-C10": "GeoRecipe+PQ-C10",
+    "Recipe-C25": "GeoRecipe+PQ-C25",
+    "Recipe-C50": "GeoRecipe+PQ-C50",
+}
+_RECIPE_RANDOM_COPIES = {"primary_assignment": "kmeans", "assignment_strategy": "random_geometric_budget_matched",
+                         "query_routing": "kmeans_centroids"}
 
 
 def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFamily:
@@ -4423,6 +4622,13 @@ def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFam
                 replication_control="geometric_spill_budget_matched",
             )
         )
+    if key == "LIVF+PQ-RANDOMCOPIES":  # = LIVF+PQ-RandomReplicate (add-on), final name
+        return RouterFamily(_make_livfpq_pq_config(
+            dataset=dataset, method="LIVF+PQ-RandomCopies", seed=seed, prefilter=True,
+            replication_control="random_budget_matched"))
+    if key == "LIVF+PQ-DISTENTROPY":  # = LIVF+PQ-GeoEntropyProbe (add-on), final name
+        return RouterFamily(_make_livfpq_pq_config(
+            dataset=dataset, method="LIVF+PQ-DistEntropy", seed=seed, prefilter=True, probing_signal="geometric"))
     fixed_by_dataset = BALANCED_FIXED_PROBE_BY_DATASET.get(dataset)
     addon_variants: dict[str, tuple[str, dict[str, object], bool]] = {
         "LIVF+PQ-CAPPEDLISTS": ("LIVF+PQ-CappedLists", {"primary_assignment": "capacity_capped"}, False),
@@ -4467,6 +4673,13 @@ def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFam
         "LIVF+PQ-R2": ("LIVF+PQ-R2", {"max_assignments": 2}, False),
         "LIVF+PQ-R4": ("LIVF+PQ-R4", {"max_assignments": 4}, False),
     }
+    addon_variants.update(grid_variants())
+    addon_variants["LIVF+PQ-ASTRAINED"] = ("LIVF+PQ-AsTrained", {"primary_assignment": "as_trained"}, False)
+    addon_variants["RECIPE-RANDOMCOPIES"] = ("Recipe-RandomCopies", dict(_RECIPE_RANDOM_COPIES), True)
+    for new_id, old_id in FINAL_SINGLE_CHANGE_FROM_ADDON.items():
+        if old_id.upper() in addon_variants:
+            _old_name, _ov, *_rest = addon_variants[old_id.upper()]
+            addon_variants[new_id.upper()] = (new_id, _ov, *_rest)
     if key in addon_variants:
         method_name, overrides, fixed, *rest = addon_variants[key]
         prefilter = rest[0] if rest else True
@@ -4561,3 +4774,25 @@ def make_router_method(method: str, dataset: str, *, seed: int = 0) -> RouterFam
     # runs probed identically to m_max=10 and their published gains came from
     # the since-fixed candidate-buffer truncation, not from probing.
     raise ValueError(f"Unsupported router method: {method}")
+
+
+_PROVENANCE_FIELDS = {"method", "diagnostic_planner_enabled", "pq_m_strategy"}
+
+
+def _config_diff(cfg: RouterConfig, source: RouterConfig) -> frozenset[str]:
+    a = json.loads(json.dumps(asdict(cfg), sort_keys=True, default=str))
+    b = json.loads(json.dumps(asdict(source), sort_keys=True, default=str))
+    return frozenset(k for k in a if a[k] != b.get(k)) - _PROVENANCE_FIELDS
+
+
+def _register_grid_behavior_fields() -> None:
+    """Declared causal change of every grid cell = its config difference from the cell whose checkpoint it runs on
+    (the main L-IVF cell, or the frozen-lists cell for the k-means cells that use a router)."""
+    main = make_router_method("LIVF+PQ", "glove10k").cfg
+    frozen = make_router_method(GRID_TRAINING_CELL, "glove10k").cfg
+    for cell in grid_cell_ids():
+        source = frozen if (grid_uses_frozen_router(cell) and cell != GRID_TRAINING_CELL) else main
+        _ABLATION_BEHAVIOR_FIELDS[cell] = _config_diff(make_router_method(cell, "glove10k").cfg, source)
+
+
+_register_grid_behavior_fields()

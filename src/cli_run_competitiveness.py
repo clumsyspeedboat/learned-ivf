@@ -29,7 +29,31 @@ from run_contract import (
 )
 
 
+def _final_grid_ids() -> tuple[str, ...]:
+    from method_registry import grid_cell_ids
+
+    return grid_cell_ids()
+
+
+_FINAL_ABLATION_IDS = (
+    *_final_grid_ids(),
+    "LIVF+PQ-Capped", "LIVF+PQ-AsTrained", "LIVF+PQ-RandomCopies", "LIVF+PQ-DistEntropy", "LIVF+PQ-RankAlloc050",
+    "Recipe-NoCascade", "Recipe-RandomCopies", "Recipe-C10", "Recipe-C25", "Recipe-C50",
+)
+
+
+def checkpoint_source(method_id: str) -> str:
+    """The cell whose router checkpoint a checkpoint ablation runs on: the frozen-lists cell for the k-means grid
+    cells that use a router, otherwise the main L-IVF cell."""
+    from method_registry import GRID_TRAINING_CELL, grid_uses_frozen_router
+
+    if method_id.startswith("Grid-K-") and method_id != GRID_TRAINING_CELL and grid_uses_frozen_router(method_id):
+        return GRID_TRAINING_CELL
+    return "LIVF+PQ"
+
+
 _CHECKPOINT_ABLATIONS = {
+    *_FINAL_ABLATION_IDS,
     "LIVF+PQ-NoMultiAssign",
     "LIVF+PQ-FixedProbe",
     "LIVF+PQ-NoCascade",
@@ -124,6 +148,7 @@ _WIDE_QUERY_SWEEP = tuple(
     for schedule in WIDE_QUERY_SCHEDULES
 )
 _DECOMPOSITION_METHODS = {
+    *_FINAL_ABLATION_IDS,
     "LIVF+PQ-NoMultiAssign", "LIVF+PQ-NoCascade", "LIVF+PQ-FixedProbe",
     "LIVF+PQ-StandardCodes", "LIVF+PQ-RandomReplicate", "LIVF+PQ-LoadAwareReplicate",
     "LIVF+PQ-GeoSpillReplicate", "LIVF+PQ-GeoEntropyProbe",

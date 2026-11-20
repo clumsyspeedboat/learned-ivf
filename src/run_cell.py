@@ -11,6 +11,7 @@ from pathlib import Path
 from artifacts import write_json
 from cli_run_competitiveness import (
     _CHECKPOINT_ABLATIONS,
+    checkpoint_source,
     _CLASSICAL_SWEEPS,
     _QUERY_SWEEP_METHODS,
     _make_method,
@@ -82,10 +83,12 @@ def _run(args: argparse.Namespace) -> int:
         return 2
     kwargs = {"data_root": data_root, "exp_dir": exp_dir, "force_prepare": False}
     if method_id in _CHECKPOINT_ABLATIONS:
+        source = checkpoint_source(method_id)
         full = build_run_request(
-            repo_root=repo_root, data_root=data_root, dataset=X, method_id="LIVF+PQ",
-            requested_method="LIVF+PQ", seed=K,
-            config=_full_config(X, K), study="competitiveness", operating_point_id="frontier",
+            repo_root=repo_root, data_root=data_root, dataset=X, method_id=source,
+            requested_method=source, seed=K,
+            config=_source_config(source, X, K),
+            study="competitiveness" if source == "LIVF+PQ" else "decomposition", operating_point_id="frontier",
         )
         full_dir = experiment_cell_dir(exp_root, full)
         ok, why = validate_completed_cell(full_dir, full)
@@ -119,12 +122,17 @@ def _run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _source_config(source_id: str, dataset: str, seed: int) -> dict:
+    """Config of the cell whose router checkpoint a cell reuses, built exactly like that cell's own."""
+    m = _make_method(source_id, dataset, seed=seed)
+    cfg = config_payload(m)
+    cfg["query_operating_points"] = list(_query_operating_points(source_id))
+    return cfg
+
+
 def _full_config(dataset: str, seed: int) -> dict:
     """Config of the main LIVF+PQ cell, built exactly like the main cell's."""
-    m = _make_method("LIVF+PQ", dataset, seed=seed)
-    cfg = config_payload(m)
-    cfg["query_operating_points"] = list(_query_operating_points("LIVF+PQ"))
-    return cfg
+    return _source_config("LIVF+PQ", dataset, seed)
 
 
 def main() -> None:

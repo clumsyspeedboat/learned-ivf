@@ -582,6 +582,95 @@ _SPECS = (
 )
 
 
+# ---------------------------------------------------------------------------------------------------------
+# Final run ids: the grid cells, single changes at the L-IVF and recipe corners, index-size replications.
+# ---------------------------------------------------------------------------------------------------------
+_GRID_WORDS = {
+    "K": "k-means lists", "L": "learned lists",
+    "none": "no copies", "near": "nearest-list copies", "conf": "low-confidence copies",
+    "cent": "centroid routing", "mlp": "MLP routing",
+    "fix": "fixed count", "adapt": "adaptive count",
+}
+GRID_L_IVF_CELL = ("L", "conf", "mlp", "adapt")  # = LIVF+PQ, not a grid id
+GRID_TRAINING_CELL = "Grid-K-conf-mlp-adapt"  # trains the frozen-lists router
+
+
+def grid_cell_ids() -> tuple[str, ...]:
+    return tuple(
+        f"Grid-{p}-{c}-{r}-{n}"
+        for p in ("K", "L") for c in ("none", "near", "conf") for r in ("cent", "mlp") for n in ("fix", "adapt")
+        if (p, c, r, n) != GRID_L_IVF_CELL
+    )
+
+
+def grid_display_name(cell: str) -> str:
+    if cell == "Grid-K-near-cent-fix":
+        return "Geometric recipe"
+    _, p, c, r, n = cell.split("-")
+    return "Grid: " + ", ".join(_GRID_WORDS[x] for x in (p, c, r, n))
+
+
+def grid_uses_frozen_router(cell: str) -> bool:
+    """k-means cells that use a router (MLP routing or low-confidence copies) run on the frozen-lists router."""
+    _, p, c, r, _n = cell.split("-")
+    return p == "K" and not (r == "cent" and c != "conf")
+
+
+FINAL_SINGLE_CHANGES_L_IVF = (  # (id, display name per figure G, trains its own router)
+    ("LIVF+PQ-SoftmaxCE", "L-IVF, softmax CE", True),
+    ("LIVF+PQ-Epochs60", "L-IVF, 60 epochs", True),
+    ("LIVF+PQ-Capped", "L-IVF, capped lists", False),
+    ("LIVF+PQ-AsTrained", "L-IVF, lists as trained", False),
+    ("LIVF+PQ-RandomCopies", "L-IVF, random copies", False),
+    ("LIVF+PQ-DistEntropy", "L-IVF, geometric probe signal", False),
+    ("LIVF+PQ-RankAlloc050", "L-IVF, rank-allocated probes", False),
+    ("LIVF+PQ-Tau050", "L-IVF, tau 0.5", False),
+    ("LIVF+PQ-Tau090", "L-IVF, tau 0.9", False),
+    ("LIVF+PQ-NoCascade", "L-IVF w/o cascade", False),
+)
+FINAL_SINGLE_CHANGES_RECIPE = (
+    ("Recipe-NoCascade", "Geometric recipe w/o cascade"),
+    ("Recipe-RandomCopies", "Geometric recipe, random copies"),
+    ("Recipe-C10", "Geometric recipe, 10% copies"),
+    ("Recipe-C25", "Geometric recipe, 25% copies"),
+    ("Recipe-C50", "Geometric recipe, 50% copies"),
+)
+FINAL_ADDON_ID = {  # final id -> the add-on 2 id whose implementation it reuses unchanged
+    "LIVF+PQ-Capped": "LIVF+PQ-CappedLists", "LIVF+PQ-RandomCopies": "LIVF+PQ-RandomReplicate",
+    "LIVF+PQ-DistEntropy": "LIVF+PQ-GeoEntropyProbe", "LIVF+PQ-RankAlloc050": "LIVF+PQ-RankProbe",
+    "Recipe-NoCascade": "GeoRecipe+PQ-NoCascade", "Recipe-C10": "GeoRecipe+PQ-C10",
+    "Recipe-C25": "GeoRecipe+PQ-C25", "Recipe-C50": "GeoRecipe+PQ-C50",
+    "Grid-K-near-cent-fix": "GeoRecipe+PQ", "Grid-K-none-cent-fix": "GeoRecipe+PQ-C0",
+    "Grid-K-near-mlp-fix": "Factorial-KMeansLists-MLP",
+    "Grid-L-near-cent-fix": "Factorial-LearnedLists-Centroid", "Grid-L-near-mlp-fix": "Factorial-LearnedLists-MLP",
+    "Grid-L-conf-mlp-fix": "LIVF+PQ-FixedProbe", "Grid-L-near-mlp-adapt": "LIVF+PQ-GeoSpillReplicate",
+    "Grid-L-none-mlp-adapt": "LIVF+PQ-NoCopiesSameLists",
+}
+
+
+def _final_specs() -> tuple[MethodSpec, ...]:
+    out = []
+    order = 100
+    for cell in grid_cell_ids():
+        out.append(MethodSpec(cell, grid_display_name(cell), "grid", "pq-cascade-grid", order, "#7f7f7f", "o",
+                              ("final",), learned=("-L-" in cell or cell == GRID_TRAINING_CELL), compressed=True,
+                              exact_rerank=True, default_seed_count=3))
+        order += 1
+    for mid, name, _trains in FINAL_SINGLE_CHANGES_L_IVF:
+        if mid not in {s_.method_id for s_ in _SPECS}:
+            out.append(MethodSpec(mid, name, "livfpq", "pq-cascade-single-change", order, "#c6dbef", "v",
+                                  ("final",), learned=True, compressed=True, exact_rerank=True, default_seed_count=3))
+            order += 1
+    for mid, name in FINAL_SINGLE_CHANGES_RECIPE:
+        out.append(MethodSpec(mid, name, "recipe", "pq-cascade-recipe-change", order, "#a1d99b", "s",
+                              ("final",), compressed=True, exact_rerank=True, default_seed_count=3))
+        order += 1
+    return tuple(out)
+
+
+_SPECS = _SPECS + _final_specs()
+
+
 METHODS: dict[str, MethodSpec] = {spec.method_id: spec for spec in _SPECS}
 
 _ALIASES = {
