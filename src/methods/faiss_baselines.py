@@ -24,6 +24,7 @@ from measurement_contract import (
     QUERY_MEM_MODE_ISOLATED,
     QUERY_MEM_MODE_IN_PROCESS,
     TIMING_TRIALS,
+    TotalWork,
     WARMUP_QUERIES,
     distance_scoring_equivalent_work,
     hnsw_candidate_stats,
@@ -33,7 +34,10 @@ from measurement_contract import (
     recall_profile,
     serving_payload_metrics,
     summarize_timing_trials,
+    table_work_precomputed_residual,
     timing_contract_metrics,
+    routing_work_centroid,
+    total_work_equivalent,
 )
 from presets import DATASETS
 
@@ -601,6 +605,46 @@ class FaissBaseline:
             )
         return float(candidate_stats.mean)
 
+    def _total_work(
+        self, dimension: int, candidate_stats: object, exact_rerank_work: float, nprobe: int | None
+    ) -> TotalWork:
+        """scan + routing + tables per query (PLAN section 4).
+
+        IVF / IVF-PQ(+R): routing = L (flat search of the coarse centroids); IVF-PQ(+R) tables = 256 + nprobe*256*M/d
+        (FAISS precomputes the list terms; one query table plus one addition per probed list). FastScan: the same
+        with 16-entry tables, and ``comparable`` is False (4-bit SIMD scoring is not what the model prices).
+        HNSW: routing and tables 0; its distance computations (``ndis``, upper layers included) are the scan term.
+        """
+        kind = self.index_kind
+        d = int(dimension)
+        mean = float(candidate_stats.mean)
+        if kind == "hnsw":
+            return total_work_equivalent(
+                dimension=d, exact_candidates=mean,
+                routing_rule="none: graph traversal distances are in the scan term", table_rule="none",
+            )
+        if kind == "mrpt":
+            return total_work_equivalent(
+                dimension=d, exact_candidates=mean,
+                routing_rule="none: random-projection tree traversal is not counted", table_rule="none",
+            )
+        lists = int(self.cfg.partitions)
+        routing, routing_rule = routing_work_centroid(lists), f"centroid: L={lists}"
+        if kind in _PQ_KINDS:
+            code_m, _ = self._code_params(d)
+            entries = 16 if kind == "ivfpqfs" else 256
+            probes = float(nprobe or 0)
+            return total_work_equivalent(
+                dimension=d, exact_candidates=float(exact_rerank_work), candidates_after_prefix=mean, pq_m=code_m,
+                routing_work=routing, table_work=table_work_precomputed_residual(d, code_m, probes, entries),
+                routing_rule=routing_rule,
+                table_rule=f"precomputed residual PQ: {entries} + nprobe*{entries}*M/d, M={code_m}, nprobe={probes:.0f}",
+                comparable=(kind != "ivfpqfs"),
+            )
+        return total_work_equivalent(
+            dimension=d, exact_candidates=mean, routing_work=routing, routing_rule=routing_rule, table_rule="none"
+        )
+
     def _validation_row(
         self,
         build: FaissBuild,
@@ -629,6 +673,7 @@ class FaissBaseline:
             build=view, op_effective=int(op_effective), retrieved=retrieved, hnsw_ndis_total=hnsw_ndis_total
         )
         work = self._scoring_work(int(train.shape[1]), stats, float(exact_count or 0.0))
+        total = self._total_work(int(train.shape[1]), stats, float(exact_count or 0.0), int(op_effective))
         nan_free = lambda v: None if v is None or (isinstance(v, float) and v != v) else v  # noqa: E731
         return {
             "dataset": self.cfg.dataset,
@@ -642,6 +687,7 @@ class FaissBaseline:
             "recall_at_100": recalls[100],
             "avg_computations": nan_free(stats.mean),
             "distance_scoring_equivalent_work": nan_free(work),
+            **{k: (nan_free(v) if isinstance(v, float) else v) for k, v in total.as_row().items()},
             "exact_rerank_count": exact_count,
         }
 
@@ -676,6 +722,7 @@ class FaissBaseline:
         exact_rerank_work = float(exact_rerank_count or 0.0)
         code_m, code_bits = self._code_params(int(train.shape[1]))
         work_equiv = self._scoring_work(int(train.shape[1]), candidate_stats, exact_rerank_work)
+        total_work = self._total_work(int(train.shape[1]), candidate_stats, exact_rerank_work, int(op_effective))
 
         query_mem_delta_mb = max(0.0, float(mem_after) - float(mem_before))
         query_mem_delta_mode = QUERY_MEM_MODE_IN_PROCESS
@@ -735,6 +782,7 @@ class FaissBaseline:
             "dimension": int(train.shape[1]),
             "distance_scoring_equivalent_work": work_equiv,
             "distance_scoring_equivalent_mode": "analytical_distance_scoring_equivalent",
+            **total_work.as_row(),
             "queries_evaluated": int(retrieved.shape[0]),
             "k": int(self.cfg.k),
             "nprobe": int(op_effective) if op_name == "nprobe" else None,

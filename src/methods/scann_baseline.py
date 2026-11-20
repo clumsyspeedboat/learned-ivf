@@ -19,7 +19,7 @@ import numpy as np
 
 from artifacts import ensure_dir, write_json
 from console import banner, info
-from measurement_contract import CandidateStats
+from measurement_contract import CandidateStats, TotalWork
 from methods.faiss_baselines import FaissBaseline, FaissBuild, _normalize_if_cosine
 
 SCANN_REORDER = 256
@@ -31,7 +31,7 @@ MODE_NOT_REPORTED = "not_reported_scann"
 _WORK_FIELDS = (
     "avg_computations", "avg_candidates", "computation_min", "computation_max",
     "candidates_before_prefilter", "candidates_after_prefilter", "exact_distance_candidates",
-    "distance_scoring_equivalent_work",
+    "distance_scoring_equivalent_work", "work_scan", "work_routing", "work_tables", "work_total",
 )
 
 
@@ -145,6 +145,12 @@ class Scann(FaissBaseline):
         nan = float("nan")
         return CandidateStats(mean=nan, minimum=nan, maximum=nan, mode=MODE_NOT_REPORTED), None
 
+    def _total_work(self, dimension, candidate_stats, exact_rerank_work, nprobe):
+        # No work model for ScaNN (context only): the row carries NaN, which _evaluate_rows empties.
+        del dimension, candidate_stats, exact_rerank_work, nprobe
+        nan = float("nan")
+        return TotalWork(nan, nan, nan, "not modelled (ScaNN)", "not modelled (ScaNN)", comparable=False)
+
     def _external_vector_payload_mb(self, canonical_vector_payload_mb: float) -> float:
         return 0.0  # the serialized searcher holds the vectors it re-ranks with
 
@@ -157,6 +163,8 @@ class Scann(FaissBaseline):
         build = kwargs["build"]
         for key in _WORK_FIELDS:
             row[key] = None
+        row["work_comparable"] = False
+        row["work_routing_rule"] = row["work_table_rule"] = "not modelled (ScaNN)"
         row["avg_computations_mode"] = row["avg_candidates_mode"] = MODE_NOT_REPORTED
         row["distance_scoring_equivalent_mode"] = MODE_NOT_REPORTED
         row.update(

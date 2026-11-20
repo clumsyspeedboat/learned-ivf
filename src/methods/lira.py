@@ -12,7 +12,9 @@ from measurement_contract import (
     AVG_COMPUTATIONS_MODE_LIRA,
     INDEX_OVERHEAD_MODE,
     QUERY_MEM_MODE_ISOLATED,
+    routing_work_lira,
     serving_payload_metrics,
+    total_work_equivalent,
 )
 from presets import DATASETS
 
@@ -205,6 +207,17 @@ class Lira:
             "nprobe": float(online["nprobe"]),
             "selected_part": int(result.selected_part),
         }
+        dim = int(DATASETS[self.dataset].dim)
+        n_lists = int(self.cfg.n_bkt)
+        row.update(
+            total_work_equivalent(
+                dimension=dim,
+                exact_candidates=float(row["distance_scoring_equivalent_work"]),
+                routing_work=routing_work_lira(dim, n_lists),
+                routing_rule=f"lira: L + probe-MLP multiply-adds / d, L={n_lists}",
+                table_rule="none (exact distances)",
+            ).as_row()
+        )
         point_dir = exp_dir if canonical_point else exp_dir / "operating_points" / operating_point_id
         write_json(
             point_dir / "timing_breakdown.json",

@@ -260,6 +260,105 @@ def distance_scoring_equivalent_work(
     return float(exact + before * (prefix / d) + after * ((m - prefix) / d))
 
 
+# ---------------------------------------------------------------------------------------------------------
+# Total work per query = scan + routing + tables, in full-distance equivalents (one equivalent = d
+# multiply-adds). The function above is unchanged and stays the scan term; the development campaigns report
+# it alone. Every method states its routing and table rule next to its row (see ``TotalWork``).
+# ---------------------------------------------------------------------------------------------------------
+PQ_TABLE_ENTRIES = 256  # codewords per sub-quantizer of an 8-bit PQ
+ROUTER_HIDDEN_UNITS = 512
+
+
+@dataclass(frozen=True)
+class TotalWork:
+    scan: float
+    routing: float
+    tables: float
+    routing_rule: str
+    table_rule: str
+    comparable: bool = True
+
+    @property
+    def total(self) -> float:
+        return self.scan + self.routing + self.tables
+
+    def as_row(self) -> dict[str, object]:
+        return {
+            "work_scan": self.scan,
+            "work_routing": self.routing,
+            "work_tables": self.tables,
+            "work_total": self.total,
+            "work_comparable": bool(self.comparable),
+            "work_routing_rule": self.routing_rule,
+            "work_table_rule": self.table_rule,
+        }
+
+
+def routing_work_centroid(lists: int) -> float:
+    """Centroid routing: one distance to every list centroid = L equivalents."""
+    return float(int(lists))
+
+
+def routing_work_mlp(dimension: int, hidden: int, lists: int, networks: int = 1) -> float:
+    """MLP routing: (d*h + h*L) multiply-adds per network, divided by d (the first layer is one d*h product)."""
+    d = int(dimension)
+    if d <= 0:
+        raise ValueError("dimension must be positive")
+    return float(int(networks)) * (d * int(hidden) + int(hidden) * int(lists)) / d
+
+
+def routing_work_lira(dimension: int, lists: int) -> float:
+    """LIRA: L centroid distances (the probe model's distance input) plus the probe MLP's multiply-adds / d.
+
+    The probe MLP (``LiraProbeMLP``) has a distance branch L->128->64, a vector branch d->128->64 and a head
+    128->128->L.
+    """
+    d, n = int(dimension), int(lists)
+    macs = n * 128 + 128 * 64 + d * 128 + 128 * 64 + 128 * 128 + 128 * n
+    return float(n) + macs / d
+
+
+def table_work_precomputed_residual(dimension: int, pq_m: int, probed_lists: float, entries: int = PQ_TABLE_ENTRIES) -> float:
+    """Query-side lookup tables of a residual PQ with precomputed list terms (FAISS IVFPQ and the L-IVF cascade).
+
+    Per query one table of query-to-codeword products: ``entries`` equivalents (M sub-spaces x entries
+    codewords x d/M dims = entries*d multiply-adds). Per probed list the precomputed list term is added to
+    it: ``entries * M`` additions = ``entries * M / d`` equivalents. ``entries`` is 256 for 8-bit codes.
+    """
+    d = int(dimension)
+    if d <= 0:
+        raise ValueError("dimension must be positive")
+    return float(entries) + float(probed_lists) * float(entries) * int(pq_m) / d
+
+
+def total_work_equivalent(
+    *,
+    dimension: int,
+    exact_candidates: float = 0.0,
+    candidates_before_prefix: float = 0.0,
+    candidates_after_prefix: float = 0.0,
+    pq_m: int = 0,
+    prefix_m: int = 0,
+    routing_work: float = 0.0,
+    table_work: float = 0.0,
+    routing_rule: str = "none",
+    table_rule: str = "none",
+    comparable: bool = True,
+) -> TotalWork:
+    """scan (``distance_scoring_equivalent_work``) + routing + tables; each rule is recorded with the value."""
+    scan = distance_scoring_equivalent_work(
+        dimension=dimension,
+        exact_candidates=exact_candidates,
+        candidates_before_prefix=candidates_before_prefix,
+        candidates_after_prefix=candidates_after_prefix,
+        pq_m=pq_m,
+        prefix_m=prefix_m,
+    )
+    if not (np.isfinite(routing_work) and routing_work >= 0.0 and np.isfinite(table_work) and table_work >= 0.0):
+        raise ValueError("routing and table work must be finite and non-negative")
+    return TotalWork(scan, float(routing_work), float(table_work), routing_rule, table_rule, bool(comparable))
+
+
 @dataclass(frozen=True)
 class CandidateStats:
     mean: float

@@ -210,3 +210,16 @@ reported values across the two groups favours the cascade; scoring-equivalent wo
 (`reused_router_checkpoint` true), otherwise `build_total_s`. Reused checkpoints carry the original router's
 training time inside `build_total_s`, which is not the reusing cell's own cost. Reports and figures that show
 build time use `build_own_s`.
+
+## Total work: scan, routing and tables (final run)
+
+`work_total = work_scan + work_routing + work_tables`, in full-distance equivalents per query (one equivalent = d
+multiply-adds). `work_scan` is `distance_scoring_equivalent_work` (unchanged). Rules (`src/measurement_contract.py`,
+each row records its rule in `work_routing_rule` / `work_table_rule`):
+
+* routing: centroid routing = L; router MLP = R(d h + h L)/d with h = 512 (R = 1 for L-IVF, the repetitions for BLISS);
+  a distance-entropy probe signal on MLP routing adds L; LIRA = L + (probe-MLP multiply-adds)/d; HNSW, MRPT: 0 (their
+  traversal is in the scan term or not counted); ScaNN: not modelled.
+* tables (8-bit residual PQ with precomputed list terms, i.e. IVF-PQ+R and the L-IVF cascade): 256 + probes x 256 M / d.
+  FastScan uses 16-entry tables. Exact-scan methods: 0.
+* `work_comparable = false` for FastScan and ScaNN: they are compared on QPS only.

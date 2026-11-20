@@ -30,6 +30,7 @@ from measurement_contract import (
     QUERY_MEM_MODE_IN_PROCESS,
     TIMING_TRIALS,
     WARMUP_QUERIES,
+    TotalWork,
     distance_scoring_equivalent_work,
     per_query_recall_profile,
     per_query_recalls,
@@ -37,7 +38,11 @@ from measurement_contract import (
     recall_profile,
     serving_payload_metrics,
     summarize_timing_trials,
+    table_work_precomputed_residual,
     timing_contract_metrics,
+    routing_work_centroid,
+    routing_work_mlp,
+    total_work_equivalent,
 )
 from pq import (
     FaissPQEngine,
@@ -3705,6 +3710,51 @@ class RouterFamily:
             prefix_m=prefix_m,
         )
 
+    def _total_work(self, query_result: QueryResult, bundle: LearnedDataset) -> TotalWork:
+        """scan + routing + tables per query (PLAN section 4); the rule of this method is recorded in the row.
+
+        routing: router MLP = R*(d*h + h*L)/d (R networks: 1 for L-IVF, the repetitions for BLISS); centroid
+        routing (``query_routing`` k-means or list centroids) = L; a distance-entropy probe signal on top of
+        MLP routing adds the L centroid distances.
+        tables (PQ cells): one query table (256) plus 256*M/d per probed list (precomputed list terms).
+        """
+        cfg = self.cfg
+        d = int(bundle.index_train.shape[1])
+        lists = int(cfg.index_partitions)
+        if cfg.query_routing == "router":
+            routing = routing_work_mlp(d, int(cfg.hidden), lists, networks=int(cfg.repetitions))
+            rule = f"mlp: R*(d*h+h*L)/d, R={int(cfg.repetitions)}, h={int(cfg.hidden)}, L={lists}"
+            if cfg.probing_signal == "geometric":
+                routing += routing_work_centroid(lists)
+                rule += " + L (distance entropy)"
+        else:
+            routing, rule = routing_work_centroid(lists), f"centroid: L={lists}"
+        if cfg.pq_enabled:
+            probes = query_result.avg_probe_count if query_result.avg_probe_count is not None else cfg.probe_depth
+            tables = table_work_precomputed_residual(d, int(cfg.pq_m), float(probes))
+            table_rule = f"precomputed residual PQ: 256 + probes*256*M/d, M={int(cfg.pq_m)}, probes={float(probes):.2f}"
+            prefix_m = (
+                int(min(cfg.pq_prefilter_subquantizers, cfg.pq_m)) if cfg.pq_prefilter_enabled else 0
+            )
+            before = float(
+                query_result.candidates_before_prefilter
+                if query_result.candidates_before_prefilter is not None
+                else query_result.avg_computations
+            )
+            scan_args = dict(
+                exact_candidates=float(query_result.exact_rerank_count or 0.0),
+                candidates_before_prefix=before,
+                candidates_after_prefix=float(query_result.avg_computations),
+                pq_m=int(cfg.pq_m),
+                prefix_m=prefix_m,
+            )
+        else:
+            tables, table_rule = 0.0, "none (no PQ)"
+            scan_args = dict(exact_candidates=float(query_result.avg_computations))
+        return total_work_equivalent(
+            dimension=d, routing_work=routing, table_work=tables, routing_rule=rule, table_rule=table_rule, **scan_args
+        )
+
     def _validation_row(
         self, bundle_val: LearnedDataset, state: FitState, operating_point_id: str
     ) -> dict[str, object]:
@@ -3722,6 +3772,7 @@ class RouterFamily:
             "recall_at_100": result.recall_at_100,
             "avg_computations": result.avg_computations,
             "distance_scoring_equivalent_work": self._scoring_work(result, bundle_val),
+            **self._total_work(result, bundle_val).as_row(),
             "candidates_before_prefilter": result.candidates_before_prefilter,
             "exact_rerank_count": result.exact_rerank_count,
             "avg_probe_count": result.avg_probe_count,
@@ -3814,6 +3865,7 @@ class RouterFamily:
             "dimension": int(bundle.index_train.shape[1]),
             "distance_scoring_equivalent_work": work_equiv,
             "distance_scoring_equivalent_mode": "analytical_distance_scoring_equivalent",
+            **self._total_work(query_result, bundle).as_row(),
             "pq_prefilter_enabled": bool(self.cfg.pq_prefilter_enabled),
             "pq_prefilter_fused": _fused_prefilter_enabled(self.cfg),
             "pq_prefilter_fused_mode": _fused_prefilter_mode(self.cfg),
