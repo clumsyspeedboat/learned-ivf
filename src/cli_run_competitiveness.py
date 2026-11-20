@@ -18,7 +18,13 @@ from methods.livf import LIVF, LIVFPQ, LIVFPQCodesOnly, make_livf_ablation
 from methods.bliss import Bliss
 from methods.faiss_baselines import FaissConfig, Hnsw, Ivf, IvfPQ, make_method as make_faiss_method
 from methods.lira import Lira
-from measurement_contract import FIXED_PROBE_SWEEP, PROPOSED_QUERY_SCHEDULES, WIDE_QUERY_SCHEDULES
+from measurement_contract import (
+    FINAL_ADAPTIVE_M_BASE,
+    FINAL_FIXED_PROBES,
+    FIXED_PROBE_SWEEP,
+    PROPOSED_QUERY_SCHEDULES,
+    WIDE_QUERY_SCHEDULES,
+)
 from run_contract import (
     build_run_request,
     config_payload,
@@ -110,13 +116,13 @@ _DENSE_RERANK_DEPTHS = {"IVFPQ+R": (64, 128, 256, 512), "IVFPQFS+R": (64, 128, 2
 
 
 def classical_sweep(method_id: str, sweep_set: str = "default") -> tuple[int, ...]:
-    if sweep_set == "dense" and method_id in _DENSE_CLASSICAL_SWEEPS:
+    if sweep_set in ("dense", "final") and method_id in _DENSE_CLASSICAL_SWEEPS:
         return _DENSE_CLASSICAL_SWEEPS[method_id]
     return _CLASSICAL_SWEEPS[method_id]
 
 
 def rerank_depths(method_id: str, sweep_set: str = "default") -> tuple[int, ...] | None:
-    return _DENSE_RERANK_DEPTHS.get(method_id) if sweep_set == "dense" else None
+    return _DENSE_RERANK_DEPTHS.get(method_id) if sweep_set in ("dense", "final") else None
 
 
 _ROUTER_PROBE_SWEEP = tuple(
@@ -163,7 +169,36 @@ _QUERY_SWEEP_METHODS = {
 }
 
 
-def _query_operating_points(method_id: str) -> tuple[dict[str, object], ...]:
+def _final_fixed_points(prefix: str = "probe") -> tuple[dict[str, object], ...]:
+    return tuple(
+        {"operating_point_id": f"{prefix}-{p}", "probe_depth": p, "m_base": p, "m_max": p}
+        for p in FINAL_FIXED_PROBES
+    )
+
+
+def _final_adaptive_points() -> tuple[dict[str, object], ...]:
+    # entropy_scale is calibrated per m_base at serving (entropy_scale_auto_serving), not listed here
+    return tuple(
+        {"operating_point_id": f"adapt-{m}", "m_base": m, "m_max": 4 * m + 10} for m in FINAL_ADAPTIVE_M_BASE
+    )
+
+
+def final_probe_family(method_id: str) -> str:
+    """'fixed', 'rank' or 'adaptive': which final operating-point family a router-family cell sweeps."""
+    if method_id == "LIVF+PQ-RankAlloc050":
+        return "rank"
+    if method_id.startswith("Recipe-"):
+        return "fixed"
+    if method_id.startswith("Grid-"):
+        return "fixed" if method_id.endswith("-fix") else "adaptive"
+    return "adaptive"
+
+
+def _query_operating_points(method_id: str, sweep_set: str = "default") -> tuple[dict[str, object], ...]:
+    if sweep_set == "final" and method_id not in {"BLISS", "NeuralLSH", "LIRA"}:
+        family = final_probe_family(method_id)
+        return {"fixed": _final_fixed_points, "rank": lambda: _final_fixed_points("rank"),
+                "adaptive": _final_adaptive_points}[family]()
     if method_id in {"BLISS", "NeuralLSH"}:
         return _ROUTER_PROBE_SWEEP
     if method_id in _RECIPE_FAMILY:

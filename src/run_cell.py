@@ -64,7 +64,9 @@ def _run(args: argparse.Namespace) -> int:
             config["sweep_set"] = sweep_set
             config["rerank_depths"] = list(rerank_depths(method_id, sweep_set) or [])
     elif method_id in _QUERY_SWEEP_METHODS:
-        config["query_operating_points"] = list(_query_operating_points(method_id))
+        config["query_operating_points"] = list(_query_operating_points(method_id, sweep_set))
+        if sweep_set != "default":
+            config["sweep_set"] = sweep_set
     else:
         raise SystemExit(f"{method_id} has no sweep")
     study_name = _STUDIES[study]
@@ -87,7 +89,7 @@ def _run(args: argparse.Namespace) -> int:
         full = build_run_request(
             repo_root=repo_root, data_root=data_root, dataset=X, method_id=source,
             requested_method=source, seed=K,
-            config=_source_config(source, X, K),
+            config=_source_config(source, X, K, sweep_set),
             study="competitiveness" if source == "LIVF+PQ" else "decomposition", operating_point_id="frontier",
         )
         full_dir = experiment_cell_dir(exp_root, full)
@@ -107,7 +109,8 @@ def _run(args: argparse.Namespace) -> int:
     elif method_id == "LIRA":
         raw = method.run_competitiveness_sweep(**kwargs)
     else:
-        raw = method.run_competitiveness_sweep(**kwargs, operating_points=list(_query_operating_points(method_id)))
+        raw = method.run_competitiveness_sweep(
+            **kwargs, operating_points=list(_query_operating_points(method_id, sweep_set)))
     rows = []
     for r in raw:
         row = decorate_method_row(r, requested_method=M)
@@ -122,11 +125,13 @@ def _run(args: argparse.Namespace) -> int:
     return 0
 
 
-def _source_config(source_id: str, dataset: str, seed: int) -> dict:
+def _source_config(source_id: str, dataset: str, seed: int, sweep_set: str = "default") -> dict:
     """Config of the cell whose router checkpoint a cell reuses, built exactly like that cell's own."""
     m = _make_method(source_id, dataset, seed=seed)
     cfg = config_payload(m)
-    cfg["query_operating_points"] = list(_query_operating_points(source_id))
+    cfg["query_operating_points"] = list(_query_operating_points(source_id, sweep_set))
+    if sweep_set != "default":
+        cfg["sweep_set"] = sweep_set
     return cfg
 
 
@@ -144,7 +149,7 @@ def main() -> None:
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--data-root", required=True)
     p.add_argument("--stamp", required=True)
-    p.add_argument("--sweep-set", choices=("default", "dense"), default="default")
+    p.add_argument("--sweep-set", choices=("default", "dense", "final"), default="default")
     args = p.parse_args()
     try:
         rc = _run(args)

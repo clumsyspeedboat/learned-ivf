@@ -4006,7 +4006,7 @@ class RouterFamily:
             ),
             "experiment_dir": str(state.exp_dir),
         }
-        canonical_point = operating_point_id in {"default", "balanced", "probe-10", "rank-10"}
+        canonical_point = operating_point_id in {"default", "balanced", "probe-10", "rank-10", "adapt-5"}
         point_dir = (
             state.exp_dir
             if canonical_point

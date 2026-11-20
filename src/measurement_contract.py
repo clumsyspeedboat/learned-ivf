@@ -56,6 +56,10 @@ WIDE_QUERY_SCHEDULES = (
     QuerySchedule("wide-3", m_base=24, entropy_scale=45.0, m_max=90),
 )
 FIXED_PROBE_SWEEP = (3, 5, 7, 10, 14, 20)
+# Final run (PLAN section 6): fixed probe counts; adaptive schedules m_base with m_max = 4 m_base + 10 and the
+# entropy scale calibrated per m_base on the cell's own routing entropy (``entropy_scale_auto_serving``).
+FINAL_FIXED_PROBES = (1, 2, 3, 5, 7, 10, 14, 20, 30, 50, 100, 150, 200)
+FINAL_ADAPTIVE_M_BASE = (1, 2, 3, 5, 8, 12, 20, 30)
 
 # Rounded mean probe counts recorded from the prior balanced schedule.  These
 # are frozen references, not values re-estimated from the treatment run.
