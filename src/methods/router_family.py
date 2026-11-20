@@ -1840,6 +1840,7 @@ def _fit_single_rep(
     initial_assign: np.ndarray,
     cfg: RouterConfig,
     corpus: np.ndarray | None = None,
+    trace: list[dict[str, object]] | None = None,
 ) -> tuple[np.ndarray, RouterWeights]:
     """Train one router. ``corpus`` is given when the labels are full-corpus neighbours (ids index the corpus):
     ``initial_assign`` then covers every corpus point and each reassignment round re-lists the whole corpus,
@@ -1913,6 +1914,12 @@ def _fit_single_rep(
                 assign = new_assign
                 sess.run(ops["lookup_assign_op"], feed_dict={ops["lookup_update_pl"]: assign})
                 reassign_s = time.perf_counter() - t0
+            if trace is not None:
+                entry: dict[str, object] = {"rep": int(rep), "epoch": int(epoch), "loss": float(loss_last),
+                                            "train_s": float(train_s), "moved": float(moved)}
+                if cfg.reassign_interval > 0 and epoch % cfg.reassign_interval == 0:
+                    entry.update(reassigned=True, reassign_s=float(reassign_s))
+                trace.append(entry)
             info(
                 f"[{cfg.method} rep {rep + 1}/{cfg.repetitions}] "
                 f"epoch={epoch:02d} loss={loss_last:.4f} train_s={train_s:.1f} "
@@ -3020,6 +3027,7 @@ class RouterFamily:
             initialization_seconds = time.perf_counter() - init_t0
             train_assignments = np.empty_like(init_state.assignments)
             weights: list[RouterWeights] = []
+            train_trace: list[dict[str, object]] = []
             t0 = time.perf_counter()
             for rep in range(self.cfg.repetitions):
                 learned_assign, rep_weights = _fit_single_rep(
@@ -3029,10 +3037,25 @@ class RouterFamily:
                     init_state.assignments[rep],
                     self.cfg,
                     corpus=bundle.index_train if full_labels else None,
+                    trace=train_trace,
                 )
                 train_assignments[rep] = learned_assign
                 weights.append(rep_weights)
             train_seconds = time.perf_counter() - t0
+            write_json(
+                ensure_dir(exp_dir) / "train_trace.json",
+                {
+                    "method": self.cfg.method, "dataset": self.cfg.dataset, "seed": int(self.cfg.seed),
+                    "epochs": int(self.cfg.epochs), "reassign_interval": int(self.cfg.reassign_interval),
+                    "label_source": self.cfg.label_source, "frozen_lists": bool(shared_init),
+                    "points_reassigned": int(init_state.assignments.shape[1]),
+                    "trace": train_trace,
+                    "reassign_rounds": [
+                        {"rep": e["rep"], "epoch": e["epoch"], "share_moved": e["moved"]}
+                        for e in train_trace if e.get("reassigned")
+                    ],
+                },
+            )
         else:
             weights, train_assignments, init_state, source_timings, source_cfg = _load_router_checkpoint(
                 router_checkpoint_dir,

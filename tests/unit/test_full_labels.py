@@ -114,3 +114,24 @@ def test_label_audit_detects_a_wrong_label(tmp_path, monkeypatch):
     np.save(out, labels)
     row = audit_corpus("sift", root, seed=0, n=20, max_samples=20)
     assert row["overlap10"] < 1.0 and row["overlap100"] < 1.0
+
+
+def test_training_trace_records_loss_per_epoch_and_share_moved_per_round():
+    rng = np.random.default_rng(0)
+    corpus = rng.normal(size=(64, 6)).astype(np.float32)
+    sample = corpus[:32].copy()
+    labels = rng.integers(0, 64, size=(32, 5)).astype(np.int32)
+    cfg = rf.RouterConfig(dataset="sift", method="LIVF+PQ", init_mode="ivf", repetitions=1, min_reps=1, partitions=4,
+                          hidden=4, epochs=4, batch_size=8, drop_tail=False, reassign_interval=2,
+                          reassign_batch_size=16, label_source="full")
+    init = np.zeros(64, np.int32)
+    trace: list = []
+    rf._fit_single_rep(0, sample, labels, init, cfg, corpus=corpus, trace=trace)
+    assert [e["epoch"] for e in trace] == [1, 2, 3, 4]
+    assert all("loss" in e and np.isfinite(e["loss"]) for e in trace)
+    assert [e["epoch"] for e in trace if e.get("reassigned")] == [2, 4]
+    assert all(0.0 <= e["moved"] <= 1.0 for e in trace if e.get("reassigned"))
+    frozen = rf.RouterConfig(**{**cfg.__dict__, "reassign_interval": 0})
+    trace = []
+    rf._fit_single_rep(0, sample, labels, init, frozen, corpus=corpus, trace=trace)
+    assert not any(e.get("reassigned") for e in trace) and all(e["moved"] == 0.0 for e in trace)
