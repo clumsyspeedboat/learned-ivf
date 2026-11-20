@@ -23,7 +23,7 @@ export PATH := $(dir $(shell command -v $(PY))):$(PATH)
 # Code identity, frozen per make invocation: run_contract refuses to run if src/ changes mid-run.
 export LIVF_RUNTIME_FINGERPRINT := $(shell PYTHONPATH=src $(PY) -c 'from pathlib import Path; from run_contract import runtime_source_manifest; print(runtime_source_manifest(Path(".").resolve())["fingerprint"])')
 unexport LIVF_RUNTIME_ENVIRONMENT_FINGERPRINT
-.PHONY: help env deps data splits labels label-audit build test plan prepare dry-run run report addon-report addon2-report status compare smoke qps all
+.PHONY: help env deps data splits labels label-audit final-report final-repeat build test plan prepare dry-run run report addon-report addon2-report status compare smoke qps all
 
 define BUILD_CMDS
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLIVFPQ_NATIVE_ARCH=native -DPython_EXECUTABLE=$$(command -v $(PY)) -Dpybind11_DIR=$$($(PY) -m pybind11 --cmakedir)
@@ -69,6 +69,10 @@ addon-report: ## collect and write the add-on hypotheses, list statistics and ch
 	PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/collect.py --campaign-root $(ROOT) --data-root $(DATA_ROOT) && PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/addon_report.py --campaign-root $(ROOT) --paper-root $(or $(PAPER_ROOT),$(RUNS_ROOT)/paper)
 addon2-report: ## add-on 2 report and checks (ADDON_ROOT / PAPER_ROOT override the reference campaigns)
 	PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/collect.py --campaign-root $(ROOT) --data-root $(DATA_ROOT) && PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/addon2_report.py --campaign-root $(ROOT) --addon-root $(or $(ADDON_ROOT),$(RUNS_ROOT)/addon) --paper-root $(or $(PAPER_ROOT),$(RUNS_ROOT)/paper)
+final-report: ## final report and checks K0-K18 (exit 1 on any FAIL)
+	PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/collect.py --campaign-root $(ROOT) --data-root $(DATA_ROOT) && PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/final_report.py --campaign-root $(ROOT) --data-root $(DATA_ROOT)
+final-repeat: ## K11: serve one recipe cell again over the same checkpoint and compare every non-timing column
+	PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) scripts/final_repeat.py --campaign-root $(ROOT) --data-root $(DATA_ROOT)
 status:    ## done/failed/pending per method
 	@$(PY) pipeline/status.py --campaign-root $(ROOT)
 compare:   ## needs REF=<file>: compare with an earlier campaign
