@@ -938,7 +938,9 @@ def _build_inverted_multi(ids: np.ndarray, assign: np.ndarray, partitions: int) 
     counts = np.bincount(assign, minlength=partitions).astype(np.int64, copy=False)
     offsets = np.zeros(partitions + 1, dtype=np.int64)
     np.cumsum(counts, out=offsets[1:])
-    order = np.argsort(assign, kind="stable").astype(np.int32, copy=False)
+    # Canonical posting order: by list, then by point id, whatever order the copies were appended in. Cells that
+    # build the same lists (the L-IVF rule through different code paths) then hold byte-identical postings.
+    order = np.lexsort((ids, assign)).astype(np.int64, copy=False)
     return offsets, ids[order].astype(np.int32, copy=False)
 
 

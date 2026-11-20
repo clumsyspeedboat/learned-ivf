@@ -190,3 +190,15 @@ def test_index_size_ids():
         assert [p["probe_depth"] for p in runner._query_operating_points(f"Recipe-L{size}", "final")][-1] == 200
         assert runner._query_operating_points(f"LIVF+PQ-L{size}", "final")[0]["operating_point_id"] == "adapt-1"
         assert f"LIVF+PQ-L{size}" in METHODS and f"Recipe-L{size}" in METHODS
+
+
+def test_postings_are_in_canonical_id_order_within_each_list():
+    ids = np.array([0, 1, 2, 3, 2, 0, 1])           # copies appended after the primaries
+    lists = np.array([1, 0, 1, 0, 0, 0, 1])
+    offsets, post = rf._build_inverted_multi(ids, lists, 2)
+    assert offsets.tolist() == [0, 4, 7]
+    assert post[:4].tolist() == [0, 1, 2, 3] and post[4:].tolist() == [0, 1, 2]
+    # the same lists built through interleaved insertion give the same bytes
+    perm = np.array([5, 0, 3, 1, 6, 2, 4])
+    _, post2 = rf._build_inverted_multi(ids[perm], lists[perm], 2)
+    assert np.array_equal(post, post2)
