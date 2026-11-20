@@ -2,7 +2,7 @@
 
 For a random subset of router-training vectors, search the whole corpus again with a fresh exact index and
 compare with the stored labels (``router_groundtruth_full.npy``): overlap@10 and overlap@100. The labels are
-exact, so the overlap must be 1.000 on every corpus. Also prints each label file's sha256.
+exact, so the overlap must be 1.000 on every corpus (ties within fp32 rounding count as matches). Also prints each label file's sha256.
 """
 from __future__ import annotations
 
@@ -38,13 +38,22 @@ def audit_corpus(dataset: str, data_root: Path, *, seed: int = 0, n: int = 500, 
     sample_n = labels.shape[0]
     pos = np.sort(np.random.default_rng(0).choice(sample_n, size=min(n, sample_n), replace=False))
     cid = pos if pick is None else pick[pos]
-    _, true_ids = index.search(data[cid], 101)
+    true_d, true_ids = index.search(data[cid], 101)
     o10, o100 = [], []
-    for row, c, p in zip(true_ids, cid, pos):
-        t = row[row != c][:100]
+    for row, dist, c, p in zip(true_ids, true_d, cid, pos):
+        keep = row != c
+        scores = dist[keep][:100]  # best-first scores of the true neighbours (IP: larger is better; L2: smaller)
         lab = np.asarray(labels[p]).astype(np.int64)
-        o10.append(len(set(t[:10].tolist()) & set(lab[:10].tolist())) / 10)
-        o100.append(len(set(t.tolist()) & set(lab[:100].tolist())) / 100)
+        if spec.metric == "l2":
+            lab_scores = ((data[lab] - data[c]) ** 2).sum(axis=1)
+            ok = lambda k: lab_scores[:k] <= scores[k - 1] + 1e-5 * (abs(scores[k - 1]) + 1.0)  # noqa: E731
+        else:
+            lab_scores = data[lab] @ data[c]
+            ok = lambda k: lab_scores[:k] >= scores[k - 1] - 1e-5 * (abs(scores[k - 1]) + 1.0)  # noqa: E731
+        # a label counts if it is a true neighbour of that rank band up to fp32 ties (distinct, not the vector itself)
+        valid = lambda k: float(np.mean(ok(k) & (lab[:k] != c)))  # noqa: E731
+        o10.append(valid(10) if len(set(lab[:10].tolist())) == 10 else 0.0)
+        o100.append(valid(100) if len(set(lab[:100].tolist())) == 100 else 0.0)
     return {
         "corpus": dataset, "seed": seed, "corpus_size": int(corpus.shape[0]), "router_sample": int(sample_n),
         "metric": spec.metric, "checked": int(len(pos)), "overlap10": float(np.mean(o10)),

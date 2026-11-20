@@ -102,3 +102,15 @@ def test_label_audit_reports_perfect_overlap_for_exact_labels(tmp_path, monkeypa
     row = audit_corpus("sift", root, seed=0, n=20, max_samples=20)
     assert row["overlap10"] == 1.0 and row["overlap100"] == 1.0 and len(row["sha256"]) == 64
     assert "sift" in render([row])
+
+
+def test_label_audit_detects_a_wrong_label(tmp_path, monkeypatch):
+    from report.label_audit import audit_corpus
+
+    root, _ = _toy_corpus(tmp_path, monkeypatch, n=150)
+    out = ds.compute_full_corpus_labels("sift", root, seed=0, k=100, max_samples=20)
+    labels = np.load(out)
+    labels[:, 0] = labels[:, 99]  # duplicate a far neighbour in place of the nearest
+    np.save(out, labels)
+    row = audit_corpus("sift", root, seed=0, n=20, max_samples=20)
+    assert row["overlap10"] < 1.0 and row["overlap100"] < 1.0
