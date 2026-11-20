@@ -498,6 +498,9 @@ def compute_full_corpus_labels(
     corpus, _, _ = _load_hdf5_train_queries(dataset, data_root)
     pick = np.load(pick_path).astype(np.int64, copy=False)
     n_sample, n_corpus = int(pick.shape[0]), int(corpus.shape[0])
+    # FAISS' BLAS path for large batches runs on ~1.5 cores here; the SIMD path is exact too and ~2.5x faster.
+    faiss.cvar.distance_compute_blas_threshold = 10**9
+    faiss.omp_set_num_threads(int(os.environ.get("OMP_NUM_THREADS", "16")))
     data = np.ascontiguousarray(_normalize_if_cosine(corpus, spec.metric), dtype=np.float32)
     index = faiss.IndexFlatL2(data.shape[1]) if spec.metric == "l2" else faiss.IndexFlatIP(data.shape[1])
     index.add(data)
@@ -715,10 +718,10 @@ def main() -> None:
 
     if args.labels:
         seeds = [int(t) for t in args.seeds.split(",") if t.strip()]
-        for key in datasets:
-            done = set()
-            for seed in seeds:
-                k_ = router_sample_key(key, max_samples=1_000_000, seed=seed)
+        done = set()
+        for seed in seeds:  # seed 0 of every corpus first
+            for key in datasets:
+                k_ = (key, router_sample_key(key, max_samples=1_000_000, seed=seed))
                 if k_ in done:
                     continue
                 done.add(k_)
