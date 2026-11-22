@@ -219,14 +219,26 @@ The final campaign reuses these files and verifies their sha256 in its prepare s
 1. Coverage axis: the pre-flight now uses `work_total` (the verdict axis) instead of the scan-only work; rows with
    `work_comparable = false` get no coverage decision (commit "Coverage on the work_total axis").
 2. `final` is launched with `JOBS=8` instead of 16 (peak threads 128 > nproc 64 at 16).
+3. Validation accounting (2026-11-22): the first launch from `final-v1` (`8dbbfa9`) was stopped after 35 minutes,
+   with 8 baseline cells done and no validation or test number read, and its outputs were deleted. The cause: the
+   validation pass of the router-family cells evaluated without the diagnostic counters, so its total work fell back to
+   the nominal probe depth and to zero exact re-ranks, and coverage would have been decided on wrong work. Validation
+   rows now use the same diagnostic evaluation as test rows; total work refuses to fall back (except the probe count of
+   fixed probing, which is the probe depth by definition); check K19 recomputes the table work of every validation row
+   from its own probe count (commit "Fix: validation work uses the diagnostic counters of test work"). The smoke was
+   rerun from scratch on that commit. Because tags are never moved, `final-v1` stays where it is and the run starts from
+   the tag `final-v2` on this commit; everywhere section 9 says `final-v1`, read `final-v2`. Nothing in sections 2-6
+   or in the predictions changed.
+4. The launch commands are written relative to the repository root (the absolute path contained the old method name
+   and failed check K0 on the rerun smoke).
 
 ## Launch commands
 
 ```bash
-cd /data/experiments/git_repos/lr-ivf
+# from the repository root
 PY=/home/ansible/miniconda3/envs/lindex/bin/python
 make plan CAMPAIGN=final PY=$PY && make dry-run CAMPAIGN=final PY=$PY JOBS=8
-tmux new-session -d -s livf_final -c /data/experiments/git_repos/lr-ivf \
+tmux new-session -d -s livf_final -c "$PWD" \
   "make run CAMPAIGN=final PY=$PY JOBS=8 2>&1 | tee runs/final_launch.log; make final-report CAMPAIGN=final PY=$PY; exec bash"
 # later, alone on the machine (the user schedules it): make run CAMPAIGN=final-qps JOBS=1
 ```
