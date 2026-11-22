@@ -130,6 +130,7 @@ def test_run_competitiveness_pipeline_emits_paper_metrics(
             },
             candidates_before_prefilter=24.0,
             exact_rerank_count=8.0,
+            avg_probe_count=float(probe_depth),
             query_cpu_s=0.01,
             per_query=[
                 {"recall": 1.0, "candidates_after": 10, "candidates_before": 20, "rerank_count": 7},

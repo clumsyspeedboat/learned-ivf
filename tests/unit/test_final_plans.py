@@ -117,7 +117,7 @@ def test_launch_guard_refuses_final_campaigns_unless_tagged_and_clean(tmp_path):
     assert "refused" not in _make(repo, "final", "plan").stderr  # planning is not guarded
     env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
            "PATH": "/usr/bin:/bin:/usr/local/bin"}
-    subprocess.run(["git", "tag", "-a", "final-v1", "-m", "t"], cwd=repo, check=True, env=env)
+    subprocess.run(["git", "tag", "-a", "final-v2", "-m", "t"], cwd=repo, check=True, env=env)
     assert "refused" not in _make(repo, "final").stderr  # tagged and clean
     (repo / "dirty.txt").write_text("x")
     r = _make(repo, "final")

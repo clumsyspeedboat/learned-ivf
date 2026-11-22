@@ -3,14 +3,14 @@ SHELL := bash
 include config.mk
 CAMPAIGN ?= paper
 ROOT := $(RUNS_ROOT)/$(CAMPAIGN)
-# The final campaigns start only from the pre-registered commit: HEAD must be exactly the tag final-v1 and the working
+# The final campaigns start only from the pre-registered commit: HEAD must be exactly the tag final-v2 and the working
 # tree clean. `make plan`, `dry-run`, `status` and the reports are not guarded; `run` and `all` are.
 ifneq ($(filter $(CAMPAIGN),final final-qps),)
 ifneq ($(filter run all,$(MAKECMDGOALS)),)
 FINAL_TAG := $(shell git describe --exact-match HEAD 2>/dev/null)
 FINAL_DIRTY := $(shell git status --porcelain 2>/dev/null)
-ifneq ($(FINAL_TAG),final-v1)
-$(error CAMPAIGN=$(CAMPAIGN) refused: HEAD is not exactly the tag final-v1 (git describe says '$(FINAL_TAG)'); nothing started)
+ifneq ($(FINAL_TAG),final-v2)
+$(error CAMPAIGN=$(CAMPAIGN) refused: HEAD is not exactly the tag final-v2 (git describe says '$(FINAL_TAG)'); nothing started)
 endif
 ifneq ($(strip $(FINAL_DIRTY)),)
 $(error CAMPAIGN=$(CAMPAIGN) refused: the working tree is not clean; nothing started)
@@ -69,7 +69,7 @@ addon-report: ## collect and write the add-on hypotheses, list statistics and ch
 	PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/collect.py --campaign-root $(ROOT) --data-root $(DATA_ROOT) && PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/addon_report.py --campaign-root $(ROOT) --paper-root $(or $(PAPER_ROOT),$(RUNS_ROOT)/paper)
 addon2-report: ## add-on 2 report and checks (ADDON_ROOT / PAPER_ROOT override the reference campaigns)
 	PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/collect.py --campaign-root $(ROOT) --data-root $(DATA_ROOT) && PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/addon2_report.py --campaign-root $(ROOT) --addon-root $(or $(ADDON_ROOT),$(RUNS_ROOT)/addon) --paper-root $(or $(PAPER_ROOT),$(RUNS_ROOT)/paper)
-final-report: ## final report and checks K0-K18 (exit 1 on any FAIL)
+final-report: ## final report and checks K0-K19 (exit 1 on any FAIL)
 	PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/collect.py --campaign-root $(ROOT) --data-root $(DATA_ROOT) && PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) report/final_report.py --campaign-root $(ROOT) --data-root $(DATA_ROOT)
 final-repeat: ## K11: serve one recipe cell again over the same checkpoint and compare every non-timing column
 	PYTHONPATH=src:build/pydeps:build/pydeps-scann $(PY) scripts/final_repeat.py --campaign-root $(ROOT) --data-root $(DATA_ROOT)

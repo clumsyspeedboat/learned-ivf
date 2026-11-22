@@ -1,4 +1,4 @@
-"""Final report (PLAN sections 5, 6 and 11) from the raw rows of one campaign, and the checks K0-K18.
+"""Final report (PLAN sections 5, 6 and 11) from the raw rows of one campaign, and the checks K0-K19.
 
 Reads ``<campaign>/exports/rows.csv`` (written by ``report/collect.py`` from the cells' own result files), the
 per-query recall of every operating point (``operating_points/<id>/per_query_recall.npy``, test queries only) and,
@@ -277,7 +277,7 @@ def grid_effects(camp: Campaign, boot: Bootstrap):
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# checks K0-K18
+# checks K0-K19
 # ---------------------------------------------------------------------------------------------------------------
 def sha(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -493,6 +493,25 @@ def run_checks(camp: Campaign, root: Path, campaign: str, contrasts, covered, au
     bad18 = [r for r in contrasts if re.search(r"IVFPQFS\+R|ScaNN", r["description"])]
     res.append(("K18", "work rows of FastScan and ScaNN never enter a work verdict", not bad18,
                 "; ".join(r["description"] for r in bad18[:2])))
+    # K19: validation rows are measured exactly like test rows (diagnostic counters present, tables from the real
+    # probe count), so the coverage decision is taken on the verdict axis with the verdict's accounting
+    bad19, n19 = [], 0
+    for r in coverage.load_validation_rows(root):
+        rule = str(r.get("work_table_rule") or "")
+        m = re.match(r"precomputed residual PQ: 256 \+ probes\*256\*M/d, M=(\d+), probes=([0-9.]+)", rule)
+        if not m:
+            continue
+        n19 += 1
+        where = f"{r['dataset']}/{r['method_id']}/{r.get('operating_point_id')}"
+        if r.get("avg_probe_count") is None or r.get("exact_rerank_count") is None:
+            bad19.append(f"{where}: diagnostic counters missing")
+            continue
+        d = DATASETS[r["dataset"]].dim
+        exp = 256.0 + float(r["avg_probe_count"]) * 256.0 * int(m.group(1)) / d
+        if abs(float(r["work_tables"]) - exp) > 1e-6 * exp + 0.01:
+            bad19.append(f"{where}: tables {r['work_tables']} vs {exp:.2f}")
+    res.append(("K19", "validation rows carry the diagnostic counters and their tables follow the real probe count",
+                (not bad19 and n19 > 0) if n19 else None, "; ".join(bad19[:3]) or ("" if n19 else "no PQ validation rows")))
     return res
 
 

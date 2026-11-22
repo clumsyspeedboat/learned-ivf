@@ -79,3 +79,35 @@ def test_coverage_and_verdicts_use_the_same_work_column(tmp_path):
                                  "study": "main"}))
     got = coverage.load_validation_rows(tmp_path)
     assert [r["work"] for r in got] == [120.0, ""]
+
+
+def test_validation_rows_use_the_diagnostic_counters_of_test_rows():
+    """Validation work is measured like test work: diagnostic evaluation, no fallback to nominal counters."""
+    import types
+
+    import pytest
+
+    from methods import router_family as rf
+
+    calls = []
+    fake = types.SimpleNamespace(
+        cfg=types.SimpleNamespace(dataset="glove10k", method="LIVF+PQ", seed=0, probe_depth=5),
+        evaluate=lambda bundle, state, probe_depth, diagnostic=False: calls.append(diagnostic) or "result",
+        _scoring_work=lambda result, bundle: 1.0,
+        _total_work=lambda result, bundle: types.SimpleNamespace(as_row=lambda: {}),
+    )
+    bundle = types.SimpleNamespace(queries=__import__("numpy").zeros((3, 2)))
+    with pytest.raises(AttributeError):  # the fake result has no fields; only the call matters
+        rf.RouterFamily._validation_row(fake, bundle, None, "adapt-5")
+    assert calls == [True]
+
+    # without diagnostic counters the total work refuses to fall back to probe_depth or to zero re-ranks
+    cfg = types.SimpleNamespace(query_routing="router", hidden=512, repetitions=1, probing_signal="router",
+                                index_partitions=128, pq_enabled=True, pq_m=25, pq_prefilter_enabled=True,
+                                pq_prefilter_subquantizers=8, probe_depth=5,
+                                probing_strategy="entropy_adaptive", probe_allocation="formula")
+    qr = rf.QueryResult(probe_depth=5, recall_at_10=0.9, avg_computations=100.0, computation_min=0.0,
+                        computation_max=0.0, qps=None, query_mem_delta_mb=0.0)
+    b = types.SimpleNamespace(index_train=__import__("numpy").zeros((4, 100)))
+    with pytest.raises(ValueError, match="diagnostic"):
+        rf.RouterFamily._total_work(types.SimpleNamespace(cfg=cfg), qr, b)

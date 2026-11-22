@@ -3861,6 +3861,20 @@ class RouterFamily:
         else:
             routing, rule = routing_work_centroid(lists), f"centroid: L={lists}"
         if cfg.pq_enabled:
+            # the counters come only from a diagnostic evaluation; never fall back to nominal values, except the probe
+            # count of fixed probing, which is probe_depth by definition
+            fixed_probes = cfg.probing_strategy == "fixed" and cfg.probe_allocation == "formula"
+            missing = [
+                name
+                for name, value in (
+                    ("avg_probe_count", query_result.avg_probe_count if not fixed_probes else 0.0),
+                    ("exact_rerank_count", query_result.exact_rerank_count),
+                    ("candidates_before_prefilter", query_result.candidates_before_prefilter if cfg.pq_prefilter_enabled else 0.0),
+                )
+                if value is None
+            ]
+            if missing:
+                raise ValueError(f"total work needs a diagnostic evaluation; missing counters: {missing}")
             probes = query_result.avg_probe_count if query_result.avg_probe_count is not None else cfg.probe_depth
             tables = table_work_precomputed_residual(d, int(cfg.pq_m), float(probes))
             table_rule = f"precomputed residual PQ: 256 + probes*256*M/d, M={int(cfg.pq_m)}, probes={float(probes):.2f}"
@@ -3890,7 +3904,7 @@ class RouterFamily:
         self, bundle_val: LearnedDataset, state: FitState, operating_point_id: str
     ) -> dict[str, object]:
         """Recall and work of one operating point on the validation queries (no timing, no files)."""
-        result = self.evaluate(bundle_val, state, probe_depth=int(self.cfg.probe_depth))
+        result = self.evaluate(bundle_val, state, probe_depth=int(self.cfg.probe_depth), diagnostic=True)
         return {
             "dataset": self.cfg.dataset,
             "method": self.cfg.method,
