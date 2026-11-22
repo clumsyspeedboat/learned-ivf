@@ -60,3 +60,22 @@ def test_coverage_rule():
     d, why = coverage.coverage_decision(wide, low)
     assert d == NO_OVERLAP and "reaches only" in why
     assert coverage.coverage_decision(wide, make_curve([]))[0] == NO_OVERLAP
+
+
+def test_coverage_and_verdicts_use_the_same_work_column(tmp_path):
+    from report import final_report
+
+    assert coverage.WORK_COLUMN == final_report.WORK == "work_total"
+    # validation rows are put on that axis; incomparable methods get none
+    exp = tmp_path / "exp"
+    exp.mkdir()
+    rows = [{"operating_point_id": "a", "recall_at_10": 0.9, "work_total": 120.0, "work_scan": 100.0,
+             "distance_scoring_equivalent_work": 100.0, "work_comparable": True},
+            {"operating_point_id": "b", "recall_at_10": 0.9, "work_total": 50.0, "work_comparable": False}]
+    (exp / "val_results.json").write_text(json.dumps(rows))
+    stamp = tmp_path / "stamps" / "main" / "glove" / "m" / "seed0.done"
+    stamp.parent.mkdir(parents=True)
+    stamp.write_text(json.dumps({"experiment_dir": str(exp), "method_id": "LIVF+PQ", "dataset": "glove", "seed": 0,
+                                 "study": "main"}))
+    got = coverage.load_validation_rows(tmp_path)
+    assert [r["work"] for r in got] == [120.0, ""]

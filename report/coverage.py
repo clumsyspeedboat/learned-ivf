@@ -14,13 +14,14 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO))
 
-from report.collect import stamps, work_columns  # noqa: E402
+from report.collect import stamps  # noqa: E402
 from report.curves import NO_OVERLAP, make_curve  # noqa: E402
 
 VALIDATION_FILE = "val_results.json"
 MIN_BAND_RATIO = 1.5
 TARGET_RECALL = 0.90
 COVERED = "COVERED"
+WORK_COLUMN = "work_total"  # the verdict axis (report/final_report.py uses the same column)
 
 
 def load_validation_rows(root: Path) -> list[dict]:
@@ -33,7 +34,10 @@ def load_validation_rows(root: Path) -> list[dict]:
         for r in json.loads(path.read_text(encoding="utf-8")):
             row = dict(r)
             row.update(method_id=st["method_id"], dataset=st["dataset"], seed=int(st["seed"]), study=st["study"])
-            row["work"] = work_columns(st["method_id"], r)["work_scoring_equivalent"]
+            # rows of methods whose scoring the model cannot express (FastScan, ScaNN) get no coverage axis (K18)
+            comparable = r.get("work_comparable", True) is not False
+            w = r.get(WORK_COLUMN)
+            row["work"] = w if comparable and w is not None else ""
             out.append(row)
     return out
 

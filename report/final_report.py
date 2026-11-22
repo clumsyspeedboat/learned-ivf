@@ -32,7 +32,7 @@ import coverage  # noqa: E402
 from method_registry import METHODS, grid_cell_ids  # noqa: E402
 from presets import DATASETS  # noqa: E402
 
-WORK = "work_total"
+WORK = coverage.WORK_COLUMN  # verdicts and the coverage pre-flight use one axis
 GRID_L_IVF = "LIVF+PQ"  # Grid-L-conf-mlp-adapt
 RECIPE = "Grid-K-near-cent-fix"
 SKIP, PASS, FAIL = "SKIP", "PASS", "FAIL"
