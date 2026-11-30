@@ -7,6 +7,17 @@ how many lists are read (probe count). **L-IVF** learns all four with one router
 geometric counterpart (2 x 3 x 2 x 2 = 24 configurations), adds single changes and baselines, and compares everything
 at matched work on GloVe-1.2M, SIFT-1M, GIST-1M and Deep-10M with three seeds.
 
+![The decisions of an IVF index and how each method takes them](docs/img/methods.png)
+
+*The six decisions of an IVF index and how each method takes them. L-IVF learns every decision, the geometric recipe
+none; the four middle decisions are crossed in the grid below.*
+
+![The factorial grid: work at recall 0.90 relative to the recipe](docs/img/grid.png)
+
+*The factorial grid: work per query at recall@10 = 0.90 of all 24 configurations, relative to the geometric recipe
+(blue: less work, orange: more; seed mean). Rows: partition x routing; columns: copies x probe count. Learned lists
+cost work on every corpus; the router pays off only on GIST, where it is about as cheap as centroid routing.*
+
 ## Requirements
 
 - Linux, a C++17 compiler, CMake, GNU make.

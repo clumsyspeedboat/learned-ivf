@@ -464,7 +464,9 @@ def fig_grid():
         for sp in ax.spines.values():
             sp.set_visible(False)
         ax.set_title(CNAME[ds], fontsize=6.6, pad=9)
-    fig.text(0.5, -0.04, "columns: copy policy and probe count; outlined: the geometric recipe and L-IVF; hatched: still running", ha="center", fontsize=5.5, color=MUTED)
+    missing = any(v is None for k, v in A["grid_work90"].items())
+    note = "columns: copy policy and probe count; outlined: the geometric recipe and L-IVF" + ("; hatched: missing" if missing else "")
+    fig.text(0.5, -0.04, note, ha="center", fontsize=5.5, color=MUTED)
     sm = plt.cm.ScalarMappable(norm=norm, cmap=cmap)
     cb = fig.colorbar(sm, ax=axes, fraction=0.016, pad=0.01, ticks=[0.5, 0.7, 1, 1.4, 2])
     cb.ax.minorticks_off()
