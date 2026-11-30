@@ -1,4 +1,4 @@
-"""Curve arithmetic of docs/EXPERIMENTS.md section 5. Library only."""
+"""Curve arithmetic: recall-vs-work curves, work at a recall, recall at a work. Library only."""
 from __future__ import annotations
 
 import math
