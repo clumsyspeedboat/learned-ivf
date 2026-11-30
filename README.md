@@ -1,59 +1,74 @@
-# L-IVF
+# Learned IVF: learn to route or to partition?
 
-An IVF index makes three decisions: which list each vector goes to (assignment), which
-vectors are also copied into other lists (replication), and how many lists each query
-searches (probing). L-IVF makes all three with one learned router (an MLP), and scores
-candidates with a compressed-code cascade. The experiments separate the components with
-matched-budget controls: one decision is swapped from learned to geometric while the lists,
-the number of copies and the probe budget are held fixed. See `docs/EXPERIMENTS.md`.
+Code and pre-registered experiments for *Learn to Route or to Partition? A Factorial Study of Learning in Inverted-File
+Indexes*. An inverted-file (IVF) index takes four decisions that learned indexes change: which list each vector lives
+in (partition), which vectors are copied into further lists (copies), how lists are ranked for a query (routing) and
+how many lists are read (probe count). **L-IVF** learns all four with one router; the study crosses each with its
+geometric counterpart (2 x 3 x 2 x 2 = 24 configurations), adds single changes and baselines, and compares everything
+at matched work on GloVe-1.2M, SIFT-1M, GIST-1M and Deep-10M with three seeds.
 
 ## Requirements
 
 - Linux, a C++17 compiler, CMake, GNU make.
-- Python 3.12 with the packages in `environment.yml` (`make env` prints the versions it finds).
-- About 500 GB of free disk for the paper campaign, and a machine with many cores and RAM.
+- The conda environment in `environment.yml` (Python 3.12, NumPy 1.26.4, FAISS 1.13.0, TensorFlow 2.20.0);
+  `make deps` adds mrpt 2.0.4 and ScaNN 1.4.2 under `build/`.
+- For the full study: about 300 GB of disk, many cores (we used 2 x 16-core AMD EPYC 9124) and up to 700 GB of RAM
+  (LIRA on Deep-10M). No GPU.
 
-## Make targets
+## One run
 
-- `make help`: list targets.
-- `make env`: check Python and packages.
-- `make deps`: install mrpt into `build/pydeps`.
-- `make data`: download or copy the datasets (`FROM_LOCAL=dir` copies instead of downloading).
-- `make build`: build the native module.
-- `make test`: run the unit tests.
-- `make plan`: write the cell plan for `CAMPAIGN` (`smoke`, `paper` or `qps`).
-- `make dry-run`: run nothing; check that the plan can start.
-- `make run`: run all pending cells; safe to run again.
-- `make report`: collect results, test the hypotheses, draw figures.
-- `make status`: done, failed and pending cells.
-- `make compare REF=file`: compare with an earlier campaign.
-- `make smoke`: the smoke campaign on GloVe-10K, then the report.
-- `make qps`: the clean-timing campaign.
-- `make all`: the paper campaign end to end.
+    conda env create -f environment.yml && conda activate l-ivf
+    make reproduce PY=$(which python) JOBS=16
 
-Pass `PY=/path/to/python` to use a specific interpreter.
+`make reproduce` downloads the corpora (ann-benchmarks.com), builds the native scan kernel, runs the tests, computes the
+exact router labels, and then runs, in order:
 
-## Quick start
+| step | target | what | time on our machine |
+|---|---|---|---|
+| 1 | `make run CAMPAIGN=final` | the pre-registered campaign, 576 cells | about 5 days at `JOBS=16` |
+| 2 | `make final-repeat` | one recipe cell served again; every non-timing column must match (K11) | minutes |
+| 3 | `make nlsh-extra` | exploratory Neural LSH on GloVe and GIST (not pre-registered) | about 1 day |
+| 4 | `make run CAMPAIGN=final-qps JOBS=1` | throughput, seed 0, one cell at a time, machine to itself | about 4 days |
+| 5 | `make final-report` | verdicts and checks K0-K19 for both campaigns | minutes |
+| 6 | `make results` | the paper's figures, tables and numbers | minutes |
 
-    make env deps data build test smoke
+Every step is resumable: run the same command again after an interruption. `make smoke` runs the same pipeline on
+10k-vector corpora in about an hour, and is the quickest check that an installation works.
 
-## The paper campaign
-
-    scripts/campaign.sh start paper
-
-It runs `make dry-run` first, then starts `make all` in the tmux session `livf_paper`.
-Use `scripts/campaign.sh status paper` to watch it.
+The pre-registered campaigns refuse to start unless the runtime code (`src/`, `cpp/`, `bindings/`, build files)
+has the fingerprint registered at tag `final-v2`. Documentation, reports and plots may change; results may not.
 
 ## Outputs
 
-- `data/<dataset>/`: datasets and router samples.
-- `runs/<campaign>/experiments/`: one directory per cell.
-- `runs/<campaign>/stamps/`: one `.done` file per finished cell.
-- `runs/<campaign>/logs/`: cell logs.
-- `runs/<campaign>/exports/`: tables, `hypotheses.md`, `checks.md` and figures.
+Everything is written under `runs/` and `data/`, both ignored by git.
 
-## How resume works
+- `runs/final/`, `runs/final-qps/`, `runs/neurallsh-extra/`: one directory per cell (`experiments/`), a stamp per
+  finished cell (`stamps/`), logs (`logs/`) and the campaign report (`exports/`: `final_contrasts.md`,
+  `final_grid_effects.md`, `final_checks.md`, `rows.csv`).
+- `runs/results/`: the paper's figures (`fig/*.pdf`), tables (`tab_*.tex`), every number quoted in the text
+  (`numbers.tex`) and the analysis behind them (`data/analysis.json`).
 
-A finished cell has a stamp. `make run` skips cells with a stamp. A cell whose experiment
-directory is already complete is re-stamped without recomputing. A failed cell leaves a
-`.failed` file and is tried again on the next `make run`.
+## Layout
+
+- `src/`: the index, the baselines (`src/methods/`), datasets and the cell runner (`run_cell.py`).
+- `cpp/`, `bindings/`: the native PQ scan kernel.
+- `pipeline/`: the cell plan of each campaign (`plan.py`), dry run and status.
+- `report/`: collection, verdicts and checks (`final_report.py`), the perfect-router bound and label audit;
+  `report/paper/`: figures, tables and numbers of the paper.
+- `scripts/`: dataset download, the per-cell wrapper, the repeat check.
+- `docs/PREREGISTRATION.md`: design, predictions and decision rules, as tagged before the run;
+  `docs/DEVIATIONS.md`: every change of plan since.
+
+## Names
+
+| paper | method id |
+|---|---|
+| L-IVF | `LIVF+PQ` (= grid cell `Grid-L-conf-mlp-adapt`) |
+| geometric recipe | `Grid-K-near-cent-fix` |
+| grid cell (partition, copies, routing, probe count) | `Grid-{K,L}-{none,near,conf}-{cent,mlp}-{fix,adapt}` |
+| single changes | `LIVF+PQ-*`, `Recipe-*` |
+| baselines | `IVFPQ+R`, `IVFPQFS+R`, `HNSW`, `ScaNN`, `ScaNN-NoSOAR`, `BLISS`, `LIRA`, `NeuralLSH` |
+
+## Licence
+
+Apache 2.0, see `LICENSE`.
