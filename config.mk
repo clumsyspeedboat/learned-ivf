@@ -3,7 +3,7 @@
 # and decomposition cells must match the thread settings of the cell whose router they reuse.
 DATASETS          := glove sift gist deep1m
 SEEDS             := 0 1 2
-SMOKE_DATASET     := glove10k
+SMOKE_DATASET     := glove10k sift10k
 PY                ?= python
 DATA_ROOT         ?= data
 RUNS_ROOT         ?= runs

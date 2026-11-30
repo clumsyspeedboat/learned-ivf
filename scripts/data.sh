@@ -39,5 +39,5 @@ for ds in $DATASETS; do
   fi
   echo "$line" > "$dir/SOURCE.sha256"
 done
-PYTHONPATH=src $PY -m datasets --convert --data-root "$DATA_ROOT" glove sift gist deep1m glove10k
-PYTHONPATH=src $PY -m datasets --split --data-root "$DATA_ROOT" glove sift gist deep1m glove10k
+PYTHONPATH=src $PY -m datasets --convert --data-root "$DATA_ROOT" glove sift gist deep1m glove10k sift10k
+PYTHONPATH=src $PY -m datasets --split --data-root "$DATA_ROOT" glove sift gist deep1m glove10k sift10k

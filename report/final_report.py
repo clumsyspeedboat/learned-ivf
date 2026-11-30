@@ -525,7 +525,8 @@ def fmt(v, nd=4):
 def write_outputs(camp: Campaign, root: Path, campaign: str, contrasts, covered, effects, checks):
     out = root / "exports"
     out.mkdir(exist_ok=True)
-    allowed_skip = {"K16", "K17"} if campaign == "final-smoke" else ({"K17"} if campaign == "final-qps" else {"K16"})
+    # K16 (paper numbers) is checked outside this report; K17 (load records) exists only in final-qps
+    allowed_skip = {"K16"} if campaign == "final-qps" else {"K16", "K17"}
     lines, fails = [f"# Final checks ({campaign})", ""], 0
     for k, desc, ok, detail in checks:
         if ok is None:

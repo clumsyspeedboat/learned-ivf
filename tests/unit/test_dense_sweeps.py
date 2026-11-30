@@ -48,6 +48,8 @@ def test_work_grows_with_rerank_depth_and_names_follow(tmp_path):
     from datasets import load_search_dataset
 
     data_root = Path(__file__).resolve().parents[2] / "data"
+    if not (data_root / "glove10k" / "train.npy").exists():
+        pytest.skip("needs data/glove10k (make data)")
     train, queries, neighbors = load_search_dataset("glove10k", data_root)
     for name in ("IVFPQ+R", "IVFPQFS+R"):
         method = make_method(name, "glove10k")

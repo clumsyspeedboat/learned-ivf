@@ -107,18 +107,25 @@ def _make(repo, campaign, goal="run"):
                           text=True, env={"PATH": "/usr/bin:/bin:/usr/local/bin"})
 
 
-def test_launch_guard_refuses_final_campaigns_unless_tagged_and_clean(tmp_path):
-    repo = _make_repo(tmp_path)
+def test_launch_guard_refuses_final_campaigns_unless_code_is_preregistered(tmp_path):
+    repo = _make_repo(tmp_path)  # no src/: the runtime fingerprint cannot match
     for campaign in ("final", "final-qps"):
-        for goal in ("run", "all"):
+        for goal in ("run", "reproduce"):
             r = _make(repo, campaign, goal)
             assert r.returncode != 0 and "refused" in r.stderr, (campaign, goal, r.stderr)
     assert "refused" not in _make(repo, "final-smoke").stderr  # the smoke is not guarded
     assert "refused" not in _make(repo, "final", "plan").stderr  # planning is not guarded
-    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
-           "PATH": "/usr/bin:/bin:/usr/local/bin"}
-    subprocess.run(["git", "tag", "-a", "final-v2", "-m", "t"], cwd=repo, check=True, env=env)
-    assert "refused" not in _make(repo, "final").stderr  # tagged and clean
-    (repo / "dirty.txt").write_text("x")
-    r = _make(repo, "final")
-    assert r.returncode != 0 and "not clean" in r.stderr
+    prereg = next(l.split(":=")[1].strip() for l in (REPO / "Makefile").read_text().splitlines()
+                  if l.startswith("PREREG_FINGERPRINT"))
+    r = subprocess.run(["make", "-n", "run", "CAMPAIGN=final", "PY=true", f"LIVF_RUNTIME_FINGERPRINT={prereg}"],
+                       cwd=repo, capture_output=True, text=True, env={"PATH": "/usr/bin:/bin:/usr/local/bin"})
+    assert "refused" not in r.stderr  # the registered code may run
+
+
+def test_registered_fingerprint_is_this_checkout():
+    sys.path.insert(0, str(REPO / "src"))
+    from run_contract import runtime_source_manifest
+    prereg = next(l.split(":=")[1].strip() for l in (REPO / "Makefile").read_text().splitlines()
+                  if l.startswith("PREREG_FINGERPRINT"))
+    assert runtime_source_manifest(REPO)["fingerprint"] == prereg
+
