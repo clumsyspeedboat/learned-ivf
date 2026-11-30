@@ -207,7 +207,7 @@ def fig_single():
         for c0, grp, mid, lab in SINGLE_ROWS:
             if c0 == corner:
                 lines.append(("row", f"{grp.lower()}: {lab}", corner, mid))
-    fig, ax = plt.subplots(figsize=(TW, 2.0))
+    fig, ax = plt.subplots(figsize=(TW, 1.7))
     n = len(lines)
     for i, (kind, text, corner, mid) in enumerate(lines):
         y = n - 1 - i
@@ -270,7 +270,7 @@ def fig_curves():
     qps_path = RES / "data" / "qps.json"
     qps = json.loads(qps_path.read_text()) if qps_path.exists() else {}
     rows = 2 if qps else 1
-    fig, axes = plt.subplots(rows, 4, figsize=(TW, 1.85 if qps else 0.98), sharey=True, squeeze=False,
+    fig, axes = plt.subplots(rows, 4, figsize=(TW, 1.75 if qps else 0.98), sharey=True, squeeze=False,
                              gridspec_kw={"wspace": 0.12, "hspace": 0.66})
     allser = SERIES + [("IVFPQFS+R", "FastScan+R", "#8a919c", "--", "<"), ("ScaNN", "ScaNN", "#52514e", "-", ">")]
     for ax, ds in zip(axes[0], CORPORA):
