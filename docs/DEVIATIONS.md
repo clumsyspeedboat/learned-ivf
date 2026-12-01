@@ -29,3 +29,10 @@ change of plan after that tag is listed here. None changed the code that produce
    Neural LSH cells had finished, alone on the machine. While it ran, the result scripts were run a few times pinned to
    one hardware thread at the lowest priority (`taskset -c 63 nice -n 19`, single-threaded BLAS), for at most a few
    minutes each.
+8. **`final-qps` plan bug and repair (2026-12-01).** `Grid-K-near-mlp-adapt` serves on the frozen-lists router trained
+   by `Grid-K-conf-mlp-adapt` and looks that cell up under the study it has in `final` ("decomposition"). `final-qps`
+   runs every cell under study "main", so the lookup failed at once (exit 3, "completion marker or request missing") on
+   all four corpora; no other `final-qps` cell reads a router this way. Without changing code, `make qps-repair` runs,
+   after the campaign and one cell at a time, `Grid-K-conf-mlp-adapt` again under study "decomposition" (same
+   settings; its stamp is kept outside `stamps/`, so it adds no row) and then the failed cell. The router is retrained
+   rather than reused (same seed and data; multithreaded training need not be bit-identical).

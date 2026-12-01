@@ -19,7 +19,7 @@ $(error CAMPAIGN=$(CAMPAIGN) refused: runtime code differs from the pre-register
 endif
 endif
 endif
-.PHONY: help env deps data splits labels label-audit final-report final-repeat build test plan dry-run run status smoke nlsh-extra results reproduce
+.PHONY: help env deps data splits labels label-audit final-report final-repeat build test plan dry-run run status smoke nlsh-extra qps-repair results reproduce
 
 define BUILD_CMDS
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLIVFPQ_NATIVE_ARCH=native -DPython_EXECUTABLE=$$(command -v $(PY)) -Dpybind11_DIR=$$($(PY) -m pybind11 --cmakedir)
@@ -70,6 +70,11 @@ smoke:     ## final-smoke campaign on the 10k corpora (about an hour), then its 
 nlsh-extra: ## exploratory, not pre-registered: Neural LSH on GloVe and GIST, seed 0, 60 h limit (after `final`)
 	@for ds in glove gist; do st=$(RUNS_ROOT)/neurallsh-extra/stamps/main/$$ds/neurallsh/seed0.done; \
 	  [[ -f $$st ]] || NEURALLSH_TIMEOUT_H=60 bash scripts/cell.sh $(RUNS_ROOT)/neurallsh-extra main $$ds NeuralLSH 0 learned $$st final; done
+qps-repair: ## after `final-qps`: its Grid-K-near-mlp-adapt cells need the router cell under study "decomposition"
+	@for ds in $(DATASETS); do src=$(RUNS_ROOT)/final-qps/repair/decomposition/$$ds/grid-k-conf-mlp-adapt/seed0.done; \
+	  dst=$(RUNS_ROOT)/final-qps/stamps/main/$$ds/grid-k-near-mlp-adapt/seed0.done; [[ -f $$dst ]] && continue; \
+	  [[ -f $$src ]] || bash scripts/cell.sh $(RUNS_ROOT)/final-qps decomposition $$ds Grid-K-conf-mlp-adapt 0 qps $$src final; \
+	  [[ -f $$src ]] && bash scripts/cell.sh $(RUNS_ROOT)/final-qps main $$ds Grid-K-near-mlp-adapt 0 qps $$dst final; done
 results:   ## paper figures, tables and numbers from the finished campaigns, into $(RUNS_ROOT)/results
 	@cd report/paper && for s in snapshot analyze bound qps figs macros tables; do \
 	  PYTHONPATH=../../build/pydeps OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(PY) $$s.py >/dev/null || exit 1; done
@@ -78,7 +83,8 @@ reproduce: env deps data build test splits labels label-audit ## the whole study
 	$(MAKE) CAMPAIGN=final run
 	$(MAKE) CAMPAIGN=final final-repeat
 	$(MAKE) nlsh-extra
-	$(MAKE) CAMPAIGN=final-qps JOBS=1 run
+	-$(MAKE) CAMPAIGN=final-qps JOBS=1 run
+	$(MAKE) qps-repair
 	$(MAKE) CAMPAIGN=final final-report
 	$(MAKE) CAMPAIGN=final-qps final-report
 	$(MAKE) results

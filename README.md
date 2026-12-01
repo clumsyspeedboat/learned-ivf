@@ -40,8 +40,9 @@ exact router labels, and then runs, in order:
 | 2 | `make final-repeat` | one recipe cell served again; every non-timing column must match (K11) | minutes |
 | 3 | `make nlsh-extra` | exploratory Neural LSH on GloVe and GIST (not pre-registered) | about 1 day |
 | 4 | `make run CAMPAIGN=final-qps JOBS=1` | throughput, seed 0, one cell at a time, machine to itself | about 4 days |
-| 5 | `make final-report` | verdicts and checks K0-K19 for both campaigns | minutes |
-| 6 | `make results` | the paper's figures, tables and numbers | minutes |
+| 5 | `make qps-repair` | the four `final-qps` cells that fail in step 4 (`docs/DEVIATIONS.md`, entry 8) | about 12 hours |
+| 6 | `make final-report` | verdicts and checks K0-K19 for both campaigns | minutes |
+| 7 | `make results` | the paper's figures, tables and numbers | minutes |
 
 Every step is resumable: run the same command again after an interruption. `make smoke` runs the same pipeline on
 10k-vector corpora in about an hour, and is the quickest check that an installation works.
