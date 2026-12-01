@@ -207,7 +207,7 @@ def fig_single():
         for c0, grp, mid, lab in SINGLE_ROWS:
             if c0 == corner:
                 lines.append(("row", f"{grp.lower()}: {lab}", corner, mid))
-    fig, ax = plt.subplots(figsize=(TW, 1.7))
+    fig, ax = plt.subplots(figsize=(TW, 2.1))
     n = len(lines)
     for i, (kind, text, corner, mid) in enumerate(lines):
         y = n - 1 - i
@@ -242,7 +242,8 @@ def fig_single():
     ax.grid(axis="x", color=GRID, lw=0.4)
     ax.spines["left"].set_visible(False)
     ax.set_xlabel("work at recall@10 = 0.90: changed index / corner (log; > 1 = the change costs work)")
-    corpus_legend(fig, y=0.975, extra=[Line2D([], [], color=FAINT, lw=2.4, label="range over seeds")])
+    fig.subplots_adjust(top=0.95)
+    corpus_legend(fig, y=0.955, extra=[Line2D([], [], color=FAINT, lw=2.4, label="range over seeds")])
     save(fig, "fig_single")
 
 
@@ -270,7 +271,7 @@ def fig_curves():
     qps_path = RES / "data" / "qps.json"
     qps = json.loads(qps_path.read_text()) if qps_path.exists() else {}
     rows = 2 if qps else 1
-    fig, axes = plt.subplots(rows, 4, figsize=(TW, 1.75 if qps else 0.98), sharey=True, squeeze=False,
+    fig, axes = plt.subplots(rows, 4, figsize=(TW * 1.1, 1.7 if qps else 1.05), sharey=True, squeeze=False,
                              gridspec_kw={"wspace": 0.12, "hspace": 0.66})
     allser = SERIES + [("IVFPQFS+R", "FastScan+R", "#8a919c", "--", "<"), ("ScaNN", "ScaNN", "#52514e", "-", ">")]
     for ax, ds in zip(axes[0], CORPORA):
@@ -448,7 +449,7 @@ def fig_grid():
                         color=INK if 0.7 < rel < 1.45 else "white")
         # outline the two corners
         for (i, j, col) in ((0, 2, INK), (3, 5, INK)):
-            ax.add_patch(Rectangle((j + 0.04, i + 0.04), 0.92, 0.92, fill=False, edgecolor=col, lw=1.0))
+            ax.add_patch(Rectangle((j + 0.06, i + 0.06), 0.88, 0.88, fill=False, edgecolor=col, lw=1.0, zorder=5))
         ax.set_xlim(0, 6)
         ax.set_ylim(4, 0)
         ax.set_xticks([0.5 + j for j in range(6)])
@@ -511,7 +512,7 @@ def cost_of(rows, ds, mid):
 
 def fig_cost():
     rows = list(csv.DictReader(open(RES / "data" / "final" / "exports" / "rows.csv")))
-    fig, axes = plt.subplots(1, 4, figsize=(TW, 1.5), sharey=True, gridspec_kw={"wspace": 0.1})
+    fig, axes = plt.subplots(1, 4, figsize=(TW, 1.38), sharey=True, gridspec_kw={"wspace": 0.1})
     XMAX = 2400
     for ax, ds in zip(axes, CORPORA):
         for i, (mid, lab) in enumerate(COST_ROWS):
