@@ -36,3 +36,9 @@ change of plan after that tag is listed here. None changed the code that produce
    after the campaign and one cell at a time, `Grid-K-conf-mlp-adapt` again under study "decomposition" (same
    settings; its stamp is kept outside `stamps/`, so it adds no row) and then the failed cell. The router is retrained
    rather than reused (same seed and data; multithreaded training need not be bit-identical).
+9. **ScaNN scores by inner product on every corpus (found 2026-12-02).** `src/methods/scann_baseline.py` builds ScaNN
+   with `"dot_product"` and normalises only cosine corpora. On Deep (unit norm) and SIFT (norms within 0.1% of 509)
+   inner-product order equals $L_2$ order up to ties, so those results stand. GIST's norms vary (coefficient of
+   variation 0.29), and ScaNN and ScaNN-NoSOAR reach Recall@10 of only about 0.001 there, in `final` and `final-qps`
+   alike. The source is not changed (fingerprint); ScaNN on GIST is excluded from the report. ScaNN is context only (K18),
+   so no verdict depends on it.

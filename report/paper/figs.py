@@ -256,6 +256,16 @@ SERIES = [("Grid-K-near-cent-fix", "geometric recipe", P[0], "-", "o"), ("LIVF+P
           ("NeuralLSH", "Neural LSH", P[6], ":", "X")]
 
 
+def qps_envelope(pts):
+    """Throughput envelope: keep a (recall, qps) point only if no point with higher recall is faster."""
+    env, best = [], -1.0
+    for r, t in sorted(pts, key=lambda p: (-p[0], -p[1])):
+        if t > best:
+            env.append((r, t))
+            best = t
+    return sorted(env)
+
+
 def frontier(pts):
     """Lower-right envelope (best recall at each work) for display, like the analysis curves."""
     pts = sorted((w, r) for w, r, *_ in pts if w is not None)
@@ -302,7 +312,7 @@ def fig_curves():
             if not pts:
                 continue
             drew = True
-            pts = sorted(pts)
+            pts = qps_envelope(pts)
             ax.plot([p[1] for p in pts], [p[0] for p in pts], color=col, ls=ls, lw=1.0, marker=mk, ms=2.2)
         ax.set_xscale("log")
         ax.set_ylim(0.70, 1.0)
@@ -404,7 +414,7 @@ def fig_qps():
             if not pts:
                 continue
             drew = True
-            pts = sorted(pts)
+            pts = qps_envelope(pts)
             ax.plot([p[1] for p in pts], [p[0] for p in pts], color=col, ls=ls, lw=1.0, marker=mk, ms=2.2)
         ax.set_xscale("log")
         ax.set_ylim(0.70, 1.0)
