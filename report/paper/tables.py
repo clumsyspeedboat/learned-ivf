@@ -14,7 +14,7 @@ LAB = {  # label, pre-registered criterion
     "fixed-vs-adaptive": ("fixed over adaptive count", "no \\ding{55}"),
     "random-copies": ("low-conf.\\ over random copies", "$\\ge$3"),
     "dist-entropy": ("router over distance entropy", "$\\ge$3"),
-    "routing": ("centroid routing over router", "--"),
+    "routing": ("centroid routing over router", "2-sided"),
     "recipe-vs-livf": ("recipe over \\livf", "4"),
     "recipe-vs-ivfpqr": ("recipe over IVF-PQ+R", "4"),
 }
@@ -37,8 +37,10 @@ def cell(key, ds):
 
 def held(key):
     fins = [verdict(key, d).get("final", verdict(key, d).get("verdict")) for d in C]
-    if key == "routing":
-        return "--"
+    if key == "routing":  # registered two-sided: report the split, not a pass/fail
+        n = sum(f == "SUPPORTED" for f in fins)
+        m = sum(f == "CONTRADICTED" for f in fins)
+        return f"split ({n}:{m})"
     if key == "fixed-vs-adaptive":
         n, ok = sum(f != "CONTRADICTED" for f in fins), all(f != "CONTRADICTED" for f in fins)
     else:

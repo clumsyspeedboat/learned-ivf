@@ -281,9 +281,14 @@ def fig_curves():
     qps_path = RES / "data" / "qps.json"
     qps = json.loads(qps_path.read_text()) if qps_path.exists() else {}
     rows = 2 if qps else 1
-    fig, axes = plt.subplots(rows, 4, figsize=(TW * 1.1, 1.7 if qps else 1.05), sharey=True, squeeze=False,
-                             gridspec_kw={"wspace": 0.12, "hspace": 0.66})
+    H = 2.6 if qps else 1.35
+    fig, axes = plt.subplots(rows, 4, figsize=(TW * 1.1, H), sharey=True, squeeze=False,
+                             gridspec_kw={"wspace": 0.12, "hspace": 0.62})
+    fig.subplots_adjust(top=0.84 if qps else 0.80)
     allser = SERIES + [("IVFPQFS+R", "FastScan+R", "#8a919c", "--", "<"), ("ScaNN", "ScaNN", "#52514e", "-", ">")]
+    # one mark style for both panels, so (a) and (b) read alike
+    style = dict(lw=1.0, ms=2.8, mec="white", mew=0.3)
+    front = ("Grid-K-near-cent-fix", "LIVF+PQ")
     for ax, ds in zip(axes[0], CORPORA):
         drew = False
         for mid, lab, col, ls, mk in SERIES:
@@ -295,14 +300,8 @@ def fig_curves():
             if not f:
                 continue
             drew = True
-            ax.plot([p[0] for p in f], [p[1] for p in f], color=col, ls=ls, lw=1.1, marker=mk, ms=2.3,
-                    mec="white", mew=0.3, zorder=3 if mid in ("Grid-K-near-cent-fix", "LIVF+PQ") else 2)
-        ax.set_xscale("log")
-        ax.set_ylim(0.70, 1.0)
-        ax.set_yticks([0.7, 0.8, 0.9, 1.0])
-        ax.axhline(0.90, color=FAINT, lw=0.6, zorder=0)
-        ax.grid(axis="both", color=GRID, lw=0.35)
-        ax.set_title(CNAME[ds], fontsize=6.8, pad=2)
+            ax.plot([p[0] for p in f], [p[1] for p in f], color=col, ls=ls, marker=mk,
+                    zorder=3 if mid in front else 2, **style)
         if not drew:
             empty(ax)
     for ax, ds in zip(axes[1] if qps else [], CORPORA):
@@ -313,26 +312,32 @@ def fig_curves():
                 continue
             drew = True
             pts = qps_envelope(pts)
-            ax.plot([p[1] for p in pts], [p[0] for p in pts], color=col, ls=ls, lw=1.0, marker=mk, ms=2.2)
-        ax.set_xscale("log")
-        ax.set_ylim(0.70, 1.0)
-        ax.axhline(0.90, color=FAINT, lw=0.6, zorder=0)
-        ax.grid(color=GRID, lw=0.35)
+            ax.plot([p[1] for p in pts], [p[0] for p in pts], color=col, ls=ls, marker=mk,
+                    zorder=3 if mid in front else 2, **style)
         if not drew:
             empty(ax, "throughput run pending")
+    for r in range(rows):
+        for ax, ds in zip(axes[r], CORPORA):
+            ax.set_xscale("log")
+            ax.set_ylim(0.70, 1.0)
+            ax.set_yticks([0.7, 0.8, 0.9, 1.0])
+            ax.axhline(0.90, color=FAINT, lw=0.6, zorder=0)
+            ax.grid(axis="both", color=GRID, lw=0.35)
+            ax.set_title(CNAME[ds], fontsize=6.8, pad=2)
     labs = [(0, "total work per query: scan + routing + tables, full-distance equivalents (log)"),
-            (1, "queries per second, batch 256, one process, machine to itself (log)")][:rows]
+            (1, "queries per second, batch 256, one process, idle machine (log)")][:rows]
     for r, lab in labs:
         y0 = axes[r][0].get_position().y0
-        fig.text(0.5, y0 - (0.105 if qps else 0.2), lab, ha="center", va="top", fontsize=6.4)
+        fig.text(0.5, y0 - 0.17 / H, lab, ha="center", va="top", fontsize=6.6)
     for r in range(rows):
         axes[r][0].set_ylabel("recall@10")
         if qps:
-            axes[r][0].text(-0.42, 1.02, "ab"[r], transform=axes[r][0].transAxes, weight="bold", fontsize=7)
+            axes[r][0].text(-0.42, 1.04, "ab"[r], transform=axes[r][0].transAxes, weight="bold", fontsize=7.5)
     ser = allser if qps else SERIES
-    hs = [Line2D([], [], color=col, ls=ls, lw=1.1, marker=mk, ms=3, label=lab) for _, lab, col, ls, mk in ser]
-    fig.legend(handles=hs, loc="lower center", ncol=len(hs), bbox_to_anchor=(0.5, 0.975 if qps else 0.99), handlelength=1.7,
-               handletextpad=0.3, columnspacing=0.6, fontsize=5.5)
+    hs = [Line2D([], [], color=col, ls=ls, lw=1.0, marker=mk, ms=3.2, mec="white", mew=0.3, label=lab)
+          for _, lab, col, ls, mk in ser]
+    fig.legend(handles=hs, loc="lower center", ncol=(len(hs) + 1) // 2 if qps else len(hs), bbox_to_anchor=(0.5, 0.875),
+               handlelength=2.0, handletextpad=0.35, columnspacing=1.1, fontsize=6.2)
     save(fig, "fig_curves")
 
 
