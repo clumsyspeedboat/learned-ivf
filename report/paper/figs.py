@@ -75,24 +75,26 @@ def fig_methods():
         ("ScaNN", [S(n, "none"), S(g, "k-means"), S(g, "SOAR spill"), S(g, "centroid"), S(g, "fixed"), S(c, "aniso. PQ")]),
         ("Neural LSH", [S(l, "softmax CE"), S(l, "graph cut"), S(n, "none"), S(l, "MLP"), S(g, "fixed"), S(n, "exact")]),
         ("BLISS", [S(l, "BCE"), S(l, "MLP lists"), S(l, "repetitions"), S(l, "MLP"), S(g, "fixed"), S(n, "vote, exact")]),
-        ("LIRA", [S(l, "probe model"), S(g, "k-means"), S(l, "model"), S(l, "probe model"), S(l, "threshold"), S(n, "local index")]),
+        ("LIRA", [S(l, "probe net"), S(g, "k-means"), S(l, "model"), S(l, "probe net"), S(l, "threshold"), S(n, "local index")]),
         ("sep", ""),
         ("L-IVF", [S(l, "BCE"), S(l, "learned"), S(l, "low-confid."), S(l, "MLP"), S(l, "entropy"),
                    S(c, "PQ cascade")]),
         ("Geometric recipe", [S(n, "none"), S(g, "k-means"), S(g, "nearest list"),
                               S(g, "centroid"), S(g, "fixed"), S(c, "PQ cascade")]),
     ]
-    x_name, x0, cw = 0.0, 1.02, 0.66
+    x_name, x0 = 0.0, 0.98
+    cws = [0.68, 0.6, 0.68, 0.6, 0.72, 0.72]  # per-column widths: room for the longest label in each
+    xs = [x0 + sum(cws[:j]) for j in range(6)]
     h = 0.255
     nrow = sum(1 for r in rows)
     fig = plt.figure(figsize=(TW, 0.35 + nrow * h * 0.48))
     ax = fig.add_axes([0, 0, 1, 1])
-    W = x0 + 6 * cw
+    W = x0 + sum(cws)
     ax.set_xlim(0, W)
     ax.set_ylim(-nrow * h - 0.05, 0.42)
     ax.axis("off")
     for j, col in enumerate(COLS):
-        ax.text(x0 + j * cw + 0.03, 0.2, col, fontsize=6.6, weight="bold", va="center")
+        ax.text(xs[j] + 0.03, 0.2, col, fontsize=7.4, weight="bold", va="center")
     ax.plot([0, W], [0.06, 0.06], color=MUTED, lw=0.6)
     y = 0.06
     for r in rows:
@@ -102,23 +104,23 @@ def fig_methods():
             continue
         if r[0] == "hdr":
             y -= h * 0.9
-            ax.text(x_name, y + 0.02, r[1], fontsize=6.3, color=MUTED, style="italic", va="center")
+            ax.text(x_name, y + 0.02, r[1], fontsize=7.0, color=MUTED, style="italic", va="center")
             continue
         name, cells = r
         two = any(cl and cl[2] for cl in cells)
         step = h * (1.45 if two else 1.0)
         y -= step
         yc = y + step / 2 - 0.05
-        ax.text(x_name, yc, name, fontsize=6.6, weight="bold" if name in ("L-IVF", "Geometric recipe") else "normal",
+        ax.text(x_name, yc, name, fontsize=7.4, weight="bold" if name in ("L-IVF", "Geometric recipe") else "normal",
                 va="center")
         for j, cl in enumerate(cells):
-            xx = x0 + j * cw + 0.03
+            xx = xs[j] + 0.03
             if cl is None:
                 ax.plot([xx + 0.02, xx + 0.1], [yc, yc], color=FAINT, lw=0.8)
                 continue
             k, t, sub = cl
-            ax.plot([xx + 0.03], [yc + (0.045 if sub else 0)], "o", ms=3.6, color=KIND[k], mec="white", mew=0.4)
-            ax.text(xx + 0.09, yc + (0.045 if sub else 0), t, fontsize=6.1, va="center")
+            ax.plot([xx + 0.03], [yc + (0.045 if sub else 0)], "o", ms=4.0, color=KIND[k], mec="white", mew=0.4)
+            ax.text(xx + 0.085, yc + (0.045 if sub else 0), t, fontsize=7.2, va="center")
             if sub:
                 ax.text(xx + 0.09, yc - 0.085, sub, fontsize=5.4, va="center", color=MUTED)
         ax.plot([0, W], [y, y], color=GRID, lw=0.4)
@@ -126,7 +128,7 @@ def fig_methods():
     hs = [Line2D([], [], ls="none", marker="o", ms=4, color=KIND[k], label=t)
           for k, t in ((g, "geometric"), (l, "learned"), (c, "compressed scoring"), (n, "none"))]
     fig.legend(handles=hs, loc="lower center", ncol=4, bbox_to_anchor=(0.62, 0.985), handletextpad=0.2,
-               columnspacing=1.0, fontsize=6.2)
+               columnspacing=1.0, fontsize=7.0)
     save(fig, "fig_methods")
 
 
@@ -447,7 +449,7 @@ def fig_grid():
     cols = [(c, n) for c in ("none", "near", "conf") for n in ("fix", "adapt")]
     cmap = LinearSegmentedColormap.from_list("div", [P[0], "#f2f2f0", P[1]])
     norm = LogNorm(vmin=0.5, vmax=2.0)
-    fig, axes = plt.subplots(1, 4, figsize=(TW * 1.1, 1.55), gridspec_kw={"wspace": 0.07})
+    fig, axes = plt.subplots(1, 4, figsize=(TW * 1.1, 1.55), gridspec_kw={"wspace": 0.03})
     for k, (ax, ds) in enumerate(zip(axes, CORPORA)):
         g = A["grid_work90"]
         ref = g.get(f"{ds}|K|near|cent|fix")
@@ -460,8 +462,7 @@ def fig_grid():
                 rel = v / ref
                 ax.add_patch(Rectangle((j, i), 1, 1, facecolor=cmap(norm(min(max(rel, 0.5), 2.0))), edgecolor="none", lw=0))
                 txt = f"{rel:.2f}" if rel < 0.995 or rel > 1.005 else "1"
-                ax.text(j + 0.5, i + 0.52, txt, ha="center", va="center", fontsize=4.9,
-                        color=INK if 0.62 < rel < 1.75 else "white")
+                ax.text(j + 0.5, i + 0.52, txt, ha="center", va="center", fontsize=4.7, color=INK)
         # outline the two corners
         for (i, j, col) in ((0, 2, INK), (3, 5, INK)):
             ax.add_patch(Rectangle((j, i), 1, 1, fill=False, edgecolor=col, lw=1.3, zorder=5))
@@ -487,7 +488,7 @@ def fig_grid():
     note = "columns: copy policy and probe count; outlined: the geometric recipe and L-IVF" + ("; hatched: missing" if missing else "")
     fig.text(0.5, -0.04, note, ha="center", fontsize=5.5, color=MUTED)
     sm = plt.cm.ScalarMappable(norm=norm, cmap=cmap)
-    cb = fig.colorbar(sm, ax=axes, fraction=0.016, pad=0.01, ticks=[0.5, 0.7, 1, 1.4, 2])
+    cb = fig.colorbar(sm, ax=axes, fraction=0.014, pad=0.008, ticks=[0.5, 0.7, 1, 1.4, 2])
     cb.ax.minorticks_off()
     cb.ax.set_yticks([0.5, 0.7, 1, 1.4, 2])
     cb.ax.set_yticklabels(["0.5", "0.7", "1", "1.4", "2"], fontsize=5)
