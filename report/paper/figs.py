@@ -281,7 +281,7 @@ def fig_curves():
     qps_path = RES / "data" / "qps.json"
     qps = json.loads(qps_path.read_text()) if qps_path.exists() else {}
     rows = 2 if qps else 1
-    H = 2.6 if qps else 1.35
+    H = 2.4 if qps else 1.35
     fig, axes = plt.subplots(rows, 4, figsize=(TW * 1.1, H), sharey=True, squeeze=False,
                              gridspec_kw={"wspace": 0.12, "hspace": 0.62})
     fig.subplots_adjust(top=0.84 if qps else 0.80)
@@ -527,7 +527,7 @@ def cost_of(rows, ds, mid):
 
 def fig_cost():
     rows = list(csv.DictReader(open(RES / "data" / "final" / "exports" / "rows.csv")))
-    fig, axes = plt.subplots(1, 4, figsize=(TW, 1.38), sharey=True, gridspec_kw={"wspace": 0.1})
+    fig, axes = plt.subplots(1, 4, figsize=(TW, 1.26), sharey=True, gridspec_kw={"wspace": 0.1})
     XMAX = 2400
     for ax, ds in zip(axes, CORPORA):
         for i, (mid, lab) in enumerate(COST_ROWS):

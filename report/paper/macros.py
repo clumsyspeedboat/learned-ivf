@@ -26,13 +26,24 @@ def rng(vals, fmt, sep="--"):
     m = lambda x: fmt(x).replace("-", "$-$", 1) if fmt(x).startswith("-") else fmt(x)  # noqa: E731
     if fmt(lo) == fmt(hi):
         return m(lo)
-    return f"{m(lo)} to {m(hi)}" if lo < 0 else f"{m(lo)}{sep}{m(hi)}"
+    if lo < 0:
+        return f"{m(lo)} to {m(hi)}"
+    a, b = m(lo), m(hi)
+    for unit in UNITS:  # a unit shared by both ends is written once, after the upper end: 1.4--2.2x, 29--55%
+        if a.endswith(unit) and b.endswith(unit):
+            a = a[: -len(unit)]
+            break
+    return f"\\mbox{{{a}{sep}{b}}}"  # never break a range at its dash
+
+
+UNITS = ("$\\times$", "\\%", "\\,min", "\\,h")
 
 
 pct = lambda x: f"{100 * x:.0f}\\%"  # noqa: E731
 f2 = lambda x: f"{x:.2f}"  # noqa: E731
 f3 = lambda x: f"{x:.3f}".replace("-", "$-$") if x <= -5e-4 else f"{abs(x):.3f}" if abs(x) < 5e-4 else f"{x:.3f}"  # noqa: E731
 times = lambda x: f"{x:.1f}$\\times$"  # noqa: E731
+times2 = lambda x: f"{x:.2f}$\\times$"  # noqa: E731
 
 snap = A["snapshot"]
 put("NCellsDone", f"{snap['cells'] - sum(1 for _ in [0, 0]):d}")  # minus the two exploratory Neural LSH cells
@@ -48,7 +59,7 @@ for b, name in (("IVFPQ+R", "Ivfpqr"), ("LIRA", "Lira"), ("BLISS", "Bliss"), ("N
     if b != "HNSW":
         put(f"RecipeOver{name}Saving", rng([1 - w for w in wrs if w is not None], pct))
 put("HnswOverRecipe", rng([w for d in C for w in [A["baselines"][d]["HNSW"]["WR90"]] if w], times))
-put("LivfOverLiraWR", rng([A["baselines"][f"{d}|livf"]["LIRA"]["WR90"] for d in C], f2))
+put("LivfOverLiraWR", rng([A["baselines"][f"{d}|livf"]["LIRA"]["WR90"] for d in C], times2))
 put("LivfOverIvfpqrWR", rng([A["baselines"][f"{d}|livf"]["IVFPQ+R"]["WR90"] for d in C], f2))
 
 # grid effects (dR), per effect: range over corpora and pooled
@@ -77,8 +88,7 @@ for mid, nm in (("LIVF+PQ-SoftmaxCE", "Softmax"), ("LIVF+PQ-Epochs60", "Epochs")
                 ("LIVF+PQ-Tau090", "TauHigh"), ("LIVF+PQ-Capped", "Capped"), ("LIVF+PQ-AsTrained", "AsTrained"),
                 ("LIVF+PQ-RandomCopies", "Random"), ("LIVF+PQ-DistEntropy", "DistEnt"),
                 ("LIVF+PQ-RankAlloc050", "Rank"), ("LIVF+PQ-NoCascade", "NoCascade")):
-    _r = rng([(A["single"]["LIVF+PQ"][d].get(mid) or {}).get("WR90") for d in C], f2)
-    put(f"S{nm}WR", None if _r is None else _r + "$\\times$")
+    put(f"S{nm}WR", rng([(A["single"]["LIVF+PQ"][d].get(mid) or {}).get("WR90") for d in C], times2))
     put(f"S{nm}dR", rng([(A["single"]["LIVF+PQ"][d].get(mid) or {}).get("dR") for d in C], f3))
 
 # provisional verdicts
@@ -111,14 +121,14 @@ put("MovedLast", rng(last, pct))
 put("MovedFirst", rng(first, pct))
 
 # headline ratios (other / recipe at recall 0.90) and the spread of the grid relative to the recipe
-for b, name in (("IVFPQ+R", "Ivfpqr"), ("LIRA", "Lira")):
+for b, name in (("IVFPQ+R", "Ivfpqr"), ("LIRA", "Lira"), ("BLISS", "Bliss"), ("NeuralLSH", "Nlsh")):
     put(f"{name}OverRecipe", rng([1 / A["baselines"][d][b]["WR90"] for d in C if A["baselines"][d].get(b) and A["baselines"][d][b]["WR90"]], times))
 put("LivfOverRecipe", rng([pw[d][0] / pw[d][-1] for d in C if pw[d][0] and pw[d][-1]], times))
 g = A["grid_work90"]
 rel = {k: v / g[f"{k.split('|')[0]}|K|near|cent|fix"] for k, v in g.items()
        if v and g.get(f"{k.split('|')[0]}|K|near|cent|fix")}
-put("GridLearnedRows", rng([v for k, v in rel.items() if k.split("|")[1] == "L"], f2))
-put("GridKmeansRows", rng([v for k, v in rel.items() if k.split("|")[1] == "K"], f2))
+put("GridLearnedRows", rng([v for k, v in rel.items() if k.split("|")[1] == "L"], times2))
+put("GridKmeansRows", rng([v for k, v in rel.items() if k.split("|")[1] == "K"], times2))
 put("GridBelowOne", str(sum(1 for v in rel.values() if v < 0.995)))
 put("GridBelowOneNear", str(sum(1 for k, v in rel.items() if v < 0.995 and k.split("|")[1] == "K" and k.split("|")[2] == "near")))
 put("GridCellsDone", str(len(rel)))
