@@ -447,7 +447,7 @@ def fig_grid():
     cols = [(c, n) for c in ("none", "near", "conf") for n in ("fix", "adapt")]
     cmap = LinearSegmentedColormap.from_list("div", [P[0], "#f2f2f0", P[1]])
     norm = LogNorm(vmin=0.5, vmax=2.0)
-    fig, axes = plt.subplots(1, 4, figsize=(TW * 1.1, 1.55), gridspec_kw={"wspace": 0.22})
+    fig, axes = plt.subplots(1, 4, figsize=(TW * 1.1, 1.55), gridspec_kw={"wspace": 0.07})
     for k, (ax, ds) in enumerate(zip(axes, CORPORA)):
         g = A["grid_work90"]
         ref = g.get(f"{ds}|K|near|cent|fix")
@@ -458,22 +458,25 @@ def fig_grid():
                     ax.add_patch(Rectangle((j, i), 1, 1, facecolor="white", edgecolor=GRID, lw=0.4, hatch="//////"))
                     continue
                 rel = v / ref
-                ax.add_patch(Rectangle((j, i), 1, 1, facecolor=cmap(norm(min(max(rel, 0.5), 2.0))), edgecolor="white", lw=0.8))
+                ax.add_patch(Rectangle((j, i), 1, 1, facecolor=cmap(norm(min(max(rel, 0.5), 2.0))), edgecolor="none", lw=0))
                 txt = f"{rel:.2f}" if rel < 0.995 or rel > 1.005 else "1"
-                ax.text(j + 0.5, i + 0.52, txt, ha="center", va="center", fontsize=4.8,
-                        color=INK if 0.7 < rel < 1.45 else "white")
+                ax.text(j + 0.5, i + 0.52, txt, ha="center", va="center", fontsize=4.9,
+                        color=INK if 0.62 < rel < 1.75 else "white")
         # outline the two corners
         for (i, j, col) in ((0, 2, INK), (3, 5, INK)):
-            ax.add_patch(Rectangle((j + 0.06, i + 0.06), 0.88, 0.88, fill=False, edgecolor=col, lw=1.0, zorder=5))
+            ax.add_patch(Rectangle((j, i), 1, 1, fill=False, edgecolor=col, lw=1.3, zorder=5))
         ax.set_xlim(0, 6)
         ax.set_ylim(4, 0)
         ax.set_xticks([0.5 + j for j in range(6)])
         ax.set_xticklabels(["fix", "adapt"] * 3, fontsize=4.8, rotation=0)
         for j, lab in enumerate(["none", "nearest", "low-conf."]):
             ax.text(1 + 2 * j, -0.15, lab, ha="center", va="bottom", fontsize=4.6, color=MUTED)
-            if j:
-                ax.axvline(2 * j, color="white", lw=1.6)
-        ax.axhline(2, color="white", lw=1.6)
+        # no gaps between cells: hairlines inside a copy group, black dividers between groups and row halves
+        for x in range(1, 6):
+            ax.axvline(x, color=INK if x % 2 == 0 else "#00000040", lw=0.7 if x % 2 == 0 else 0.25, zorder=4)
+        for y in range(1, 4):
+            ax.axhline(y, color=INK if y == 2 else "#00000040", lw=0.7 if y == 2 else 0.25, zorder=4)
+        ax.add_patch(Rectangle((0, 0), 6, 4, fill=False, edgecolor=INK, lw=0.7, zorder=4))
         ax.set_yticks([0.5 + i for i in range(4)])
         ax.set_yticklabels(rlab if k == 0 else [], fontsize=5.4, linespacing=0.95)
         ax.tick_params(length=0, pad=1.5)
