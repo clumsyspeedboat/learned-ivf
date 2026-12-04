@@ -1,11 +1,28 @@
 # Learned IVF: learn to route or to partition?
 
 Code and pre-registered experiments for *Learn to Route or to Partition? A Factorial Study of Learning in Inverted-File
-Indexes*. An inverted-file (IVF) index takes four decisions that learned indexes change: which list each vector lives
-in (partition), which vectors are copied into further lists (copies), how lists are ranked for a query (routing) and
-how many lists are read (probe count). **L-IVF** learns all four with one router; the study crosses each with its
-geometric counterpart (2 x 3 x 2 x 2 = 24 configurations), adds single changes and baselines, and compares everything
-at matched work on GloVe-1.2M, SIFT-1M, GIST-1M and Deep-10M with three seeds.
+Indexes*, submitted to IDA 2027. Release [v1.0.0](https://github.com/clumsyspeedboat/learned-ivf/releases/tag/v1.0.0)
+is the version cited in the paper: it reruns the study and redraws every figure, table and number of the submission.
+
+An inverted-file (IVF) index takes six decisions: how a routing model is trained, which list each vector lives in
+(partition), which vectors are copied into further lists (copies), how lists are ranked for a query (routing), how many
+lists are read (probe count) and how entries are scored. **L-IVF** learns them with one router; the geometric recipe
+(k-means lists, nearest-list copies, centroid routing, fixed probe count) learns none. The study crosses partition,
+copies, routing and probe count with their geometric counterparts (2 x 3 x 2 x 2 = 24 configurations sharing centroids
+and codes), adds single changes, a perfect router and six baselines, and compares everything at matched work (scanning,
+routing and lookup tables) on GloVe-1.2M, SIFT-1M, GIST-1M and Deep-10M with three seeds.
+
+## Findings
+
+- **Partition with k-means.** Learned lists cost work on every corpus and at every level of the other factors, even
+  under a perfect router: the lists are worse, not merely harder to route.
+- **Router uncertainty is informative but redundant with geometry.** Entropy and confidence beat random and
+  distance-based controls, yet nearest-list copies beat confidence-selected ones and a fixed probe count is as good as
+  an adaptive one.
+- **Learn routing only where the router is cheap.** In work, the router pays only on 960-dimensional GIST; in time,
+  over k-means lists, it keeps pace with centroid routing.
+- **The recipe needs 29-55% less work than re-ranked IVF-PQ and 64-69% less than LIRA** at recall@10 = 0.90. HNSW needs
+  less and FAISS is faster: the findings concern design decisions, not a tuned system.
 
 ![The decisions of an IVF index and how each method takes them](docs/img/methods.png)
 
@@ -23,8 +40,9 @@ cost work on every corpus; the router pays off only on GIST, where it is about a
 - Linux, a C++17 compiler, CMake, GNU make.
 - The conda environment in `environment.yml` (Python 3.12, NumPy 1.26.4, FAISS 1.13.0, TensorFlow 2.20.0);
   `make deps` adds mrpt 2.0.4 and ScaNN 1.4.2 under `build/`.
-- For the full study: about 300 GB of disk, many cores (we used 2 x 16-core AMD EPYC 9124) and up to 700 GB of RAM
-  (LIRA on Deep-10M). No GPU.
+- For the full study: about 300 GB of disk, many cores (we used two AMD EPYC 9124, 64 threads, 1.5 TB of memory) and
+  up to 700 GB of RAM (LIRA on Deep-10M). No GPU, by design: every index, router training included, runs on CPUs,
+  so a router pays the matrix products the work count charges.
 
 ## One run
 
