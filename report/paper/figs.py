@@ -283,7 +283,7 @@ def fig_curves():
     rows = 2 if qps else 1
     H = 2.4 if qps else 1.35
     fig, axes = plt.subplots(rows, 4, figsize=(TW * 1.1, H), sharey=True, squeeze=False,
-                             gridspec_kw={"wspace": 0.12, "hspace": 0.62})
+                             gridspec_kw={"wspace": 0.24, "hspace": 0.78})
     fig.subplots_adjust(top=0.84 if qps else 0.80)
     allser = SERIES + [("IVFPQFS+R", "FastScan+R", "#8a919c", "--", "<"), ("ScaNN", "ScaNN", "#52514e", "-", ">")]
     # one mark style for both panels, so (a) and (b) read alike
@@ -447,7 +447,7 @@ def fig_grid():
     cols = [(c, n) for c in ("none", "near", "conf") for n in ("fix", "adapt")]
     cmap = LinearSegmentedColormap.from_list("div", [P[0], "#f2f2f0", P[1]])
     norm = LogNorm(vmin=0.5, vmax=2.0)
-    fig, axes = plt.subplots(1, 4, figsize=(TW * 1.1, 1.55), gridspec_kw={"wspace": 0.12})
+    fig, axes = plt.subplots(1, 4, figsize=(TW * 1.1, 1.55), gridspec_kw={"wspace": 0.22})
     for k, (ax, ds) in enumerate(zip(axes, CORPORA)):
         g = A["grid_work90"]
         ref = g.get(f"{ds}|K|near|cent|fix")
@@ -470,7 +470,7 @@ def fig_grid():
         ax.set_xticks([0.5 + j for j in range(6)])
         ax.set_xticklabels(["fix", "adapt"] * 3, fontsize=4.8, rotation=0)
         for j, lab in enumerate(["none", "nearest", "low-conf."]):
-            ax.text(1 + 2 * j, -0.15, lab, ha="center", va="bottom", fontsize=4.9, color=MUTED)
+            ax.text(1 + 2 * j, -0.15, lab, ha="center", va="bottom", fontsize=4.6, color=MUTED)
             if j:
                 ax.axvline(2 * j, color="white", lw=1.6)
         ax.axhline(2, color="white", lw=1.6)
@@ -479,7 +479,7 @@ def fig_grid():
         ax.tick_params(length=0, pad=1.5)
         for sp in ax.spines.values():
             sp.set_visible(False)
-        ax.set_title(CNAME[ds], fontsize=6.6, pad=9)
+        ax.set_title(CNAME[ds], fontsize=6.6, pad=11)
     missing = any(v is None for k, v in A["grid_work90"].items())
     note = "columns: copy policy and probe count; outlined: the geometric recipe and L-IVF" + ("; hatched: missing" if missing else "")
     fig.text(0.5, -0.04, note, ha="center", fontsize=5.5, color=MUTED)
@@ -527,7 +527,7 @@ def cost_of(rows, ds, mid):
 
 def fig_cost():
     rows = list(csv.DictReader(open(RES / "data" / "final" / "exports" / "rows.csv")))
-    fig, axes = plt.subplots(1, 4, figsize=(TW, 1.26), sharey=True, gridspec_kw={"wspace": 0.1})
+    fig, axes = plt.subplots(1, 4, figsize=(TW, 1.26), sharey=True, gridspec_kw={"wspace": 0.2})
     XMAX = 2400
     for ax, ds in zip(axes, CORPORA):
         for i, (mid, lab) in enumerate(COST_ROWS):
@@ -548,13 +548,13 @@ def fig_cost():
                         weight="bold")
         ax.set_xlim(0, XMAX)
         ax.set_xticks([0, 1000, 2000])
-        ax.set_xticklabels(["0", "1000", "2000"])
+        ax.set_xticklabels(["0", "1k", "2k"])
         ax.set_title(CNAME[ds], fontsize=6.6, pad=2)
         ax.grid(axis="x", color=GRID, lw=0.35)
         ax.tick_params(axis="y", length=0)
     axes[0].set_yticks(range(len(COST_ROWS)))
     axes[0].set_yticklabels([l for _, l in COST_ROWS][::-1], fontsize=5.8)
-    fig.text(0.5, -0.06, "seconds (wall clock, seed mean; bars beyond 2400 s are cut and labelled with their total)",
+    fig.text(0.5, -0.11, "seconds (wall clock, seed mean; bars beyond 2400 s are cut and labelled with their total)",
              ha="center", fontsize=6.0)
     hs = [plt.Rectangle((0, 0), 1, 1, color=col, label=lab) for _, lab, col in SEG]
     fig.legend(handles=hs, loc="lower center", ncol=4, bbox_to_anchor=(0.5, 0.98), handlelength=1.1,
