@@ -469,9 +469,9 @@ def fig_grid():
         ax.set_xlim(0, 6)
         ax.set_ylim(4, 0)
         ax.set_xticks([0.5 + j for j in range(6)])
-        ax.set_xticklabels(["fix", "adapt"] * 3, fontsize=4.8, rotation=0)
+        ax.set_xticklabels(["fix", "adapt"] * 3, fontsize=5.0, rotation=0)
         for j, lab in enumerate(["none", "nearest", "low-conf."]):
-            ax.text(1 + 2 * j, -0.15, lab, ha="center", va="bottom", fontsize=4.6, color=MUTED)
+            ax.text(1 + 2 * j, -0.15, lab, ha="center", va="bottom", fontsize=5.0, color=MUTED)
         # no gaps between cells: hairlines inside a copy group, black dividers between groups and row halves
         for x in range(1, 6):
             ax.axvline(x, color=INK if x % 2 == 0 else "#00000040", lw=0.7 if x % 2 == 0 else 0.25, zorder=4)
@@ -479,7 +479,7 @@ def fig_grid():
             ax.axhline(y, color=INK if y == 2 else "#00000040", lw=0.7 if y == 2 else 0.25, zorder=4)
         ax.add_patch(Rectangle((0, 0), 6, 4, fill=False, edgecolor=INK, lw=0.7, zorder=4))
         ax.set_yticks([0.5 + i for i in range(4)])
-        ax.set_yticklabels(rlab if k == 0 else [], fontsize=5.4, linespacing=0.95)
+        ax.set_yticklabels(rlab if k == 0 else [], fontsize=5.0, linespacing=0.95)
         ax.tick_params(length=0, pad=1.5)
         for sp in ax.spines.values():
             sp.set_visible(False)
