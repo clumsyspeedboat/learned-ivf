@@ -14,7 +14,7 @@ routing and lookup tables) on GloVe-1.2M, SIFT-1M, GIST-1M and Deep-10M with thr
 
 ## Findings
 
-- **Partition with k-means.** Learned lists cost work on every corpus and at every level of the other factors, even
+- **Partition with k-means.** L-IVF's learned lists cost work on every corpus and at every level of the other factors, even
   under a perfect router: the lists are worse, not merely harder to route.
 - **Router uncertainty is informative but redundant with geometry.** Entropy and confidence beat random and
   distance-based controls, yet nearest-list copies beat confidence-selected ones and a fixed probe count is as good as
