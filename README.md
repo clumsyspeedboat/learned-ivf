@@ -66,7 +66,7 @@ Every step is resumable: run the same command again after an interruption. `make
 10k-vector corpora in about an hour, and is the quickest check that an installation works.
 
 The final campaigns refuse to start unless the runtime code (`src/`, `cpp/`, `bindings/`, build files)
-has the fingerprint registered at tag `final-v2`. Documentation, reports and plots may change; results may not.
+has the fingerprint recorded at tag `final-v2`. Documentation, reports and plots may change; results may not.
 
 ## Outputs
 
