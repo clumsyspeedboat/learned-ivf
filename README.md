@@ -1,4 +1,4 @@
-# Learned IVF: learn to route or to partition?
+# Learn to route or to partition? A factorial study of learning in IVF indexes
 
 Code and experiments, with predictions fixed in advance, for *Learn to Route or to Partition? A Factorial Study of Learning in Inverted-File
 Indexes*, submitted to IDA 2027. Release [v1.0.0](https://github.com/clumsyspeedboat/learned-ivf/releases/tag/v1.0.0)
@@ -6,16 +6,19 @@ is the version cited in the paper: it reruns the study and redraws every figure,
 
 An inverted-file (IVF) index takes six decisions: how a routing model is trained, which list each vector lives in
 (partition), which vectors are copied into further lists (copies), how lists are ranked for a query (routing), how many
-lists are read (probe count) and how entries are scored. **L-IVF** learns them with one router; the geometric recipe
-(k-means lists, nearest-list copies, centroid routing, fixed probe count) learns none. The study crosses partition,
-copies, routing and probe count with their geometric counterparts (2 x 3 x 2 x 2 = 24 configurations sharing centroids
-and codes), adds single changes, a perfect router and six baselines, and compares everything at matched work (scanning,
-routing and lookup tables) on GloVe-1.2M, SIFT-1M, GIST-1M and Deep-10M with three seeds.
+lists are read (probe count) and how entries are scored. Learned indexes change several of them at once. The study
+crosses learned and geometric options for partition, copies, routing and probe count (2 x 3 x 2 x 2 = 24 configurations
+sharing centroids and codes), adds single changes, a perfect router and six baselines, and compares everything at
+matched work (scanning, routing and lookup tables) on GloVe-1.2M, SIFT-1M, GIST-1M and Deep-10M with three seeds. For
+copies and probe count, the learned options read the router's uncertainty with no extra model: a point's confidence
+decides whether it is copied, a query's entropy how many lists it reads. The grid's corners are L-IVF, which learns
+every decision except scoring, and the geometric recipe (k-means lists, nearest-list copies, centroid routing, fixed
+probe count), which learns none.
 
 ## Findings
 
-- **Partition with k-means.** L-IVF's learned lists cost work on every corpus and at every level of the other factors, even
-  under a perfect router: the lists are worse, not merely harder to route.
+- **Partition with k-means.** The grid's learned lists cost work on every corpus and at every level of the other factors,
+  even under a perfect router: the lists are worse, not merely harder to route.
 - **Router uncertainty is informative but redundant with geometry.** Entropy and confidence beat random and
   distance-based controls, yet nearest-list copies beat confidence-selected ones and a fixed probe count is as good as
   an adaptive one.
@@ -26,8 +29,9 @@ routing and lookup tables) on GloVe-1.2M, SIFT-1M, GIST-1M and Deep-10M with thr
 
 ![The decisions of an IVF index and how each method takes them](docs/img/methods.png)
 
-*The six decisions of an IVF index and how each method takes them. L-IVF learns every decision, the geometric recipe
-none; the four middle decisions are crossed in the grid below.*
+*The six decisions of an IVF index and how each method takes them. The bottom rows are the corners of the grid: L-IVF
+learns every decision except scoring, the geometric recipe none; the four middle decisions are crossed in the grid
+below.*
 
 ![The factorial grid: work at recall 0.90 relative to the recipe](docs/img/grid.png)
 
