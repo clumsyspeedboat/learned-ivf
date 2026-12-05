@@ -1,6 +1,6 @@
 # Learned IVF: learn to route or to partition?
 
-Code and pre-registered experiments for *Learn to Route or to Partition? A Factorial Study of Learning in Inverted-File
+Code and experiments, with predictions fixed in advance, for *Learn to Route or to Partition? A Factorial Study of Learning in Inverted-File
 Indexes*, submitted to IDA 2027. Release [v1.0.0](https://github.com/clumsyspeedboat/learned-ivf/releases/tag/v1.0.0)
 is the version cited in the paper: it reruns the study and redraws every figure, table and number of the submission.
 
@@ -54,9 +54,9 @@ exact router labels, and then runs, in order:
 
 | step | target | what | time on our machine |
 |---|---|---|---|
-| 1 | `make run CAMPAIGN=final` | the pre-registered campaign, 576 cells | about 5 days at `JOBS=16` |
+| 1 | `make run CAMPAIGN=final` | the main campaign, 576 cells, predictions fixed in advance | about 5 days at `JOBS=16` |
 | 2 | `make final-repeat` | one recipe cell served again; every non-timing column must match (K11) | minutes |
-| 3 | `make nlsh-extra` | exploratory Neural LSH on GloVe and GIST (not pre-registered) | about 1 day |
+| 3 | `make nlsh-extra` | exploratory Neural LSH on GloVe and GIST (no predictions fixed in advance) | about 1 day |
 | 4 | `make run CAMPAIGN=final-qps JOBS=1` | throughput, seed 0, one cell at a time, machine to itself | about 4 days |
 | 5 | `make qps-repair` | the four `final-qps` cells that fail in step 4 (`docs/DEVIATIONS.md`, entry 8) | about 12 hours |
 | 6 | `make final-report` | verdicts and checks K0-K19 for both campaigns | minutes |
@@ -65,7 +65,7 @@ exact router labels, and then runs, in order:
 Every step is resumable: run the same command again after an interruption. `make smoke` runs the same pipeline on
 10k-vector corpora in about an hour, and is the quickest check that an installation works.
 
-The pre-registered campaigns refuse to start unless the runtime code (`src/`, `cpp/`, `bindings/`, build files)
+The final campaigns refuse to start unless the runtime code (`src/`, `cpp/`, `bindings/`, build files)
 has the fingerprint registered at tag `final-v2`. Documentation, reports and plots may change; results may not.
 
 ## Outputs
@@ -86,7 +86,8 @@ Everything is written under `runs/` and `data/`, both ignored by git.
 - `report/`: collection, verdicts and checks (`final_report.py`), the perfect-router bound and label audit;
   `report/paper/`: figures, tables and numbers of the paper.
 - `scripts/`: dataset download, the per-cell wrapper, the repeat check.
-- `docs/PREREGISTRATION.md`: design, predictions and decision rules, as tagged before the run;
+- `docs/PREREGISTRATION.md`: design, predictions and decision rules, committed and tagged `final-v2` in this repository
+  before the final run (not filed with an independent registry such as AsPredicted or OSF);
   `docs/DEVIATIONS.md`: every change of plan since.
 
 ## Names
